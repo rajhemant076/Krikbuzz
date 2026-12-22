@@ -5,15 +5,31 @@ import { cursor } from "../shared/contract.js";
 import type { repository } from "./db.js";
 
 import type { authentication } from "./auth.js";
+import type { simulator } from "./simulator.js";
+import type { Delivery } from "../shared/cricket.js";
 export function createApp(
   store: ReturnType<typeof repository>,
   auth?: ReturnType<typeof authentication>,
+  demo?: ReturnType<typeof simulator>,
 ) {
   const app = express();
   app.disable("x-powered-by");
   const server = createServer(app);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   if (auth) app.use("/api/auth", auth.router);
+  if (auth && demo)
+    app.post(
+      "/api/matches/:id/simulate",
+      auth.requireRole("admin"),
+      (req, res) => {
+        if (req.params.id !== "demo") {
+          res.status(404).json({ error: "Unknown match" });
+          return;
+        }
+        demo.start();
+        res.json({ status: "running" });
+      },
+    );
   app.get("/api/health", (_, res) => {
     res.json({ status: "ok" });
   });
@@ -58,12 +74,27 @@ export function createApp(
         return reject("404 Not Found");
       sockets.handleUpgrade(req, socket, head, (ws) => {
         ws.on("error", () => ws.terminate());
+        let cursor = since.data;
+        let queued: Delivery[] | null = [];
+        function send(ball: { seq: number }) {
+          if (ws.readyState !== WebSocket.OPEN || ball.seq <= cursor) return;
+          ws.send(JSON.stringify(ball));
+          cursor = ball.seq;
+        }
+        const unsubscribe =
+          id === "demo"
+            ? demo?.subscribe((ball) => {
+                if (queued) queued.push(ball);
+                else send(ball);
+              })
+            : undefined;
+        ws.once("close", () => unsubscribe?.());
         store
           .history(id, since.data)
           .then((rows) => {
-            for (const ball of rows)
-              if (ws.readyState === WebSocket.OPEN)
-                ws.send(JSON.stringify(ball));
+            for (const ball of rows) send(ball);
+            for (const ball of queued ?? []) send(ball);
+            queued = null;
           })
           .catch(() => ws.close(1011, "History unavailable"));
       });

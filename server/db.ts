@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { Pool } from "pg";
 import { matchSchema } from "../shared/contract.js";
+import { runRate } from "../shared/cricket.js";
 
 export function database(url = process.env.DATABASE_URL) {
   if (!url) throw Error("Set DATABASE_URL before starting Krikbuzz");
@@ -41,16 +42,28 @@ export function repository(pool: Pool) {
   return {
     async matches() {
       const result = await pool.query(
-        'SELECT id,home,away,status,last_seq AS "lastSeq",runs,wickets,legal_balls AS "legalBalls",innings,overs_limit AS "oversLimit" FROM matches ORDER BY id',
+        'SELECT id,home,away,status,last_seq AS "lastSeq",runs,wickets,legal_balls AS "legalBalls",innings,overs_limit AS "oversLimit",state FROM matches ORDER BY id',
       );
-      return matchSchema.array().parse(result.rows);
+      return matchSchema
+        .array()
+        .parse(
+          result.rows.map((row) =>
+            row.state
+              ? {
+                  ...row,
+                  ...row.state,
+                  runRate: runRate(row.runs, row.legalBalls),
+                }
+              : row,
+          ),
+        );
     },
     async history(id: string, since: number) {
       const result = await pool.query(
-        "SELECT 'ball' AS type,seq,runs,legal,wicket FROM balls WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq",
+        "SELECT COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) AS ball FROM balls WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq",
         [id, since],
       );
-      return result.rows;
+      return result.rows.map((row) => row.ball);
     },
   };
 }

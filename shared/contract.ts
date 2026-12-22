@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inningsState } from "./cricket.js";
 export const cursor = z
   .string()
   .regex(/^\d+$/)
@@ -16,6 +17,10 @@ export const matchSchema = z.object({
   legalBalls: count,
   innings: z.int().positive(),
   oversLimit: z.int().positive(),
+  gameNo: z.int().positive().optional(),
+  target: z.int().positive().nullable().optional(),
+  end: inningsState.shape.end.optional(),
+  runRate: z.number().optional(),
 });
 export type Match = z.infer<typeof matchSchema>;
 export const ballSchema = z.object({
