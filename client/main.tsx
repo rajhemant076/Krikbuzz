@@ -14,6 +14,7 @@ import "@fontsource-variable/inter";
 import "@fontsource/barlow-condensed/700.css";
 import { matchSchema, overs, type Match } from "../shared/contract";
 import "./style.css";
+import { Account } from "./Account";
 
 function Ball() {
   return (
@@ -364,17 +365,20 @@ function App() {
             <Ball />
             Krikbuzz <em>Live</em>
           </div>
-          <span
-            role="status"
-            className="inline-flex gap-2 items-center text-xs font-semibold"
-          >
-            {status === "Connected" ? (
-              <Activity size={16} color="#69ecc0" />
-            ) : (
-              <WifiOff size={15} />
-            )}
-            {status}
-          </span>
+          <div className="flex gap-4 items-center">
+            <span
+              role="status"
+              className="inline-flex gap-2 items-center text-xs font-semibold"
+            >
+              {status === "Connected" ? (
+                <Activity size={16} color="#69ecc0" />
+              ) : (
+                <WifiOff size={15} />
+              )}
+              {status}
+            </span>
+            <Account />
+          </div>
         </div>
       </header>
       <div className="shell">

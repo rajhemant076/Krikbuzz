@@ -62,11 +62,9 @@ export function authentication(db: Pool, secret = process.env.JWT_SECRET) {
   router.post("/signup", async (req, res) => {
     const parsed = bodies.signup.safeParse(req.body);
     if (!parsed.success) {
-      res
-        .status(400)
-        .json({
-          error: "Provide a valid name, email and password (8–128 characters).",
-        });
+      res.status(400).json({
+        error: "Provide a valid name, email and password (8–128 characters).",
+      });
       return;
     }
     const user = await register(db, parsed.data);

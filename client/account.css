@@ -1,0 +1,69 @@
+.account {
+  background: #86f1c2;
+  color: #0b3034;
+  padding: 9px 14px;
+  border-radius: 9px;
+  max-width: 140px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.auth {
+  margin: auto;
+  width: min(380px, 92vw);
+  border-radius: 18px;
+  padding: 30px;
+  color: #103740;
+  overflow-wrap: anywhere;
+}
+.auth::backdrop {
+  background: #092931aa;
+}
+.auth h2 {
+  font-size: 23px;
+}
+.auth label {
+  display: block;
+  font-weight: 600;
+  margin-top: 17px;
+}
+.auth input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  border: 1px solid #9caeb3;
+  padding: 11px;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+.auth .primary {
+  display: block;
+  background: #09634d;
+  color: #fff;
+  padding: 12px;
+  width: 100%;
+  margin: 20px 0 14px;
+  border-radius: 8px;
+}
+.auth .close {
+  position: absolute;
+  right: 20px;
+  top: 24px;
+  padding: 10px;
+}
+.auth [role="alert"] {
+  color: #914429;
+}
+@media (max-width: 560px) {
+  .account {
+    padding: 8px 10px;
+    font-size: 12px;
+    max-width: 88px;
+  }
+  header [role="status"] {
+    font-size: 0;
+    gap: 0;
+  }
+}
