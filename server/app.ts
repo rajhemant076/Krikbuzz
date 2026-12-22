@@ -4,11 +4,16 @@ import { WebSocketServer, WebSocket } from "ws";
 import { cursor } from "../shared/contract.js";
 import type { repository } from "./db.js";
 
-export function createApp(store: ReturnType<typeof repository>) {
+import type { authentication } from "./auth.js";
+export function createApp(
+  store: ReturnType<typeof repository>,
+  auth?: ReturnType<typeof authentication>,
+) {
   const app = express();
   app.disable("x-powered-by");
   const server = createServer(app);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  if (auth) app.use("/api/auth", auth.router);
   app.get("/api/health", (_, res) => {
     res.json({ status: "ok" });
   });
@@ -32,6 +37,10 @@ export function createApp(store: ReturnType<typeof repository>) {
   });
   const errorHandler: express.ErrorRequestHandler = (_err, _req, res, next) => {
     if (res.headersSent) return next(_err);
+    if ([400, 413, 415].includes(_err.status)) {
+      res.status(_err.status).json({ error: "Invalid request body" });
+      return;
+    }
     res.status(503).json({ error: "Match data unavailable" });
   };
   app.use(errorHandler);

@@ -1,4 +1,4 @@
-name: phase-one
+name: krikbuzz
 on: [push, pull_request]
 jobs:
   verify:
@@ -26,6 +26,7 @@ jobs:
       - run: docker build -t krikbuzz .
       - run: npx playwright install --with-deps chromium
       - run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
           npm start &
           curl --retry 12 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
           npm run smoke

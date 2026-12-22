@@ -1,4 +1,5 @@
 import express from "express";
+import { authentication } from "./auth.js";
 import { createApp } from "./app.js";
 import { database, migrate, repository } from "./db.js";
 
@@ -7,7 +8,10 @@ pool.on("error", (err) =>
   console.error("Database connection lost", err.message),
 );
 await migrate(pool);
-const { app, server, sockets } = createApp(repository(pool));
+const { app, server, sockets } = createApp(
+  repository(pool),
+  authentication(pool),
+);
 if (process.argv[1].endsWith(".ts")) {
   const { createServer } = await import("vite");
   const vite = await createServer({
