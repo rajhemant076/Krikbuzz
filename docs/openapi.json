@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Krikbuzz Live",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "x-phase is the planned release phase. WebSocket upgrade is described as HTTP GET."
   },
   "paths": {
@@ -47,6 +47,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "409": {
+            "description": "Email already registered"
+          },
+          "429": {
+            "description": "Too many authentication attempts"
           }
         },
         "requestBody": {
@@ -74,6 +83,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid credentials"
+          },
+          "429": {
+            "description": "Too many authentication attempts"
           }
         },
         "requestBody": {
@@ -161,7 +179,7 @@
         "x-phase": 1,
         "responses": {
           "101": {
-            "description": "Upgrade to WebSocket. Stored balls in ascending seq, then live from phase 3."
+            "description": "Stored deliveries after since, followed by live balls in sequence order."
           }
         },
         "parameters": [
@@ -362,7 +380,25 @@
         "x-phase": 2,
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Start or resume the demo without resetting the sequence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -410,12 +446,17 @@
             "format": "email"
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
-        }
+        },
+        "additionalProperties": false
       },
       "Login": {
         "type": "object",
@@ -429,7 +470,9 @@
             "format": "email"
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         }
       },
@@ -444,7 +487,33 @@
             "type": "string"
           },
           "user": {
-            "type": "object"
+            "type": "object",
+            "required": [
+              "id",
+              "email",
+              "name",
+              "role"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "fan",
+                  "admin"
+                ]
+              }
+            }
           }
         }
       },
@@ -503,6 +572,28 @@
           "innings": {
             "type": "integer",
             "minimum": 1
+          },
+          "gameNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "target": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "end": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "overs",
+              "chased",
+              "all-out",
+              null
+            ]
+          },
+          "runRate": {
+            "type": "number"
           }
         }
       },
@@ -535,6 +626,51 @@
           },
           "legal": {
             "type": "boolean"
+          },
+          "gameNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "innings": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "over": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAtMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "batter": {
+            "type": "string"
+          },
+          "nonStriker": {
+            "type": "string"
+          },
+          "bowler": {
+            "type": "string"
+          },
+          "batRuns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "extras": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "extra": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "wide",
+              "no-ball",
+              null
+            ]
+          },
+          "scoreAfter": {
+            "$ref": "#/components/schemas/ScoreAfter"
           }
         }
       },
@@ -585,6 +721,69 @@
             "type": "string"
           }
         }
+      },
+      "ScoreAfter": {
+        "type": "object",
+        "properties": {
+          "gameNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "target": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "end": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "overs",
+              "chased",
+              "all-out",
+              null
+            ]
+          },
+          "innings": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "wickets": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "legalBalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "striker": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "partner": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeHit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "gameNo",
+          "target",
+          "end",
+          "innings",
+          "runs",
+          "wickets",
+          "legalBalls",
+          "striker",
+          "partner",
+          "freeHit"
+        ]
       }
     }
   }
