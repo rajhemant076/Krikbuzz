@@ -1,0 +1,272 @@
+@import "tailwindcss" source(none);
+@source "./main.tsx";
+body {
+  background: #f3f6f5;
+  color: #122e35;
+  font:
+    14px "Inter Variable",
+    sans-serif;
+}
+.shell {
+  width: min(1050px, 92%);
+  margin: auto;
+}
+header {
+  background: #092931;
+  color: white;
+}
+header .shell {
+  height: 72px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  font-size: 23px;
+  font-weight: 820;
+  letter-spacing: -1.2px;
+}
+.brand svg {
+  color: #77efbd;
+  margin-right: 9px;
+}
+em {
+  font-weight: 500;
+  color: #77efbd;
+  margin-left: 6px;
+}
+main {
+  padding: 36px 0;
+}
+h1 {
+  font-weight: 770;
+  letter-spacing: -1px;
+  font-size: 29px;
+}
+.tag,
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  font-weight: 750;
+}
+.tag {
+  background: #dceee6;
+  color: #166047;
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+.hero {
+  background: linear-gradient(112deg, #0b2f39, #0b493f);
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  color: white;
+  padding: 32px 40px;
+}
+.field {
+  position: absolute;
+  right: -4%;
+  height: 110%;
+  top: -5%;
+}
+.eyebrow {
+  color: #9af5c9;
+}
+i {
+  width: 7px;
+  height: 7px;
+  background: #9af5c9;
+  border-radius: 50%;
+}
+.sides,
+.team,
+.stats {
+  display: flex;
+  align-items: center;
+}
+.sides {
+  gap: 16px;
+  margin: 22px 0 12px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+.team {
+  gap: 9px;
+}
+.team span {
+  font-size: 27px;
+}
+.vs {
+  font-size: 15px;
+  color: #a6c6c7;
+  font-weight: 500;
+}
+strong {
+  font:
+    700 88px/0.98 "Barlow Condensed",
+    sans-serif;
+}
+.overs {
+  font-size: 26px;
+  font-weight: 600;
+}
+small {
+  font-size: 13px;
+  color: #b7d1d3;
+}
+.stats {
+  gap: 10px;
+  margin-top: 20px;
+  color: #cce1e0;
+}
+.stats span {
+  color: white;
+}
+.stats b {
+  height: 14px;
+  border-left: 1px solid #598181;
+  margin: 0 6px;
+}
+.panel {
+  background: white;
+  border: 1px solid #dee6e4;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.tabs {
+  display: flex;
+  gap: 26px;
+  padding: 0 24px;
+  border-bottom: 1px solid #e6edeb;
+}
+button {
+  cursor: pointer;
+  font-weight: 650;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #159679;
+  outline-offset: 2px;
+}
+.tabs button {
+  height: 58px;
+  border-bottom: 3px solid transparent;
+  color: #5d7277;
+  padding-top: 3px;
+}
+.tabs button[aria-pressed="true"] {
+  color: #087257;
+  border-color: #09916e;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 45px 15px;
+}
+.disc {
+  background: #e4f6ef;
+  color: #08775d;
+  border-radius: 50%;
+  padding: 14px;
+  margin-bottom: 15px;
+}
+h2 {
+  font-size: 17px;
+  font-weight: 720;
+  letter-spacing: -0.35px;
+}
+p,
+dt,
+footer {
+  color: #576e73;
+  font-size: 13px;
+  line-height: 1.6;
+}
+p {
+  margin-top: 7px;
+}
+.details {
+  padding: 20px 24px;
+  align-self: start;
+}
+dl {
+  margin: 14px 0;
+}
+dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid #edf1ef;
+}
+dd {
+  font-size: 13px;
+  font-weight: 650;
+}
+.details button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  color: #087257;
+  font-size: 13px;
+  padding: 7px 0;
+}
+footer {
+  border-top: 1px solid #dbe4e0;
+  padding: 20px 0;
+}
+@media (max-width: 950px) {
+  .field {
+    right: -16%;
+    opacity: 0.55;
+  }
+}
+@media (max-width: 700px) {
+  header .shell {
+    height: 60px;
+  }
+  .brand {
+    font-size: 19px;
+  }
+  .brand svg {
+    width: 25px;
+  }
+  main {
+    padding: 24px 0;
+  }
+  h1 {
+    font-size: 23px;
+  }
+  .tag,
+  .eyebrow {
+    font-size: 10px;
+  }
+  .hero {
+    padding: 24px 18px;
+  }
+  .field {
+    right: -190px;
+    opacity: 0.24;
+  }
+  .sides {
+    gap: 10px;
+    font-size: 18px;
+  }
+  .team {
+    gap: 4px;
+  }
+  .team span {
+    font-size: 20px;
+  }
+  strong {
+    font-size: 72px;
+  }
+  .stats {
+    font-size: 13px;
+  }
+  .empty {
+    padding: 34px 14px;
+  }
+}
