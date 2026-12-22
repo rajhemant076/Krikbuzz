@@ -1,0 +1,82 @@
+{
+  "signup": {
+    "email": "fan@example.test",
+    "password": "fixture-only-123",
+    "name": "Anika"
+  },
+  "login": {
+    "email": "fan@example.test",
+    "password": "fixture-only-123"
+  },
+  "session": {
+    "token": "sample",
+    "user": {
+      "name": "Anika",
+      "role": "fan"
+    }
+  },
+  "match": {
+    "id": "demo",
+    "home": "India",
+    "away": "Australia",
+    "status": "waiting",
+    "runs": 0,
+    "wickets": 0,
+    "legalBalls": 0,
+    "lastSeq": 0,
+    "innings": 1,
+    "oversLimit": 5
+  },
+  "balls": [
+    {
+      "type": "ball",
+      "seq": 1,
+      "runs": 1,
+      "wicket": false,
+      "legal": false
+    },
+    {
+      "type": "ball",
+      "seq": 2,
+      "runs": 4,
+      "wicket": false,
+      "legal": true
+    },
+    {
+      "type": "ball",
+      "seq": 3,
+      "runs": 0,
+      "wicket": true,
+      "legal": true
+    }
+  ],
+  "predictions": {
+    "innings": 1,
+    "over": 2,
+    "bucket": "6-10"
+  },
+  "chat": {
+    "text": "Great shot!"
+  },
+  "ask": {
+    "question": "Who is the top scorer?"
+  },
+  "answer": {
+    "answer": "No deliveries have been recorded yet."
+  },
+  "replay": {
+    "since": 1,
+    "expected": [2, 3]
+  },
+  "bucketCases": [
+    [0, "0-5"],
+    [5, "0-5"],
+    [6, "6-10"],
+    [10, "6-10"],
+    [11, "11+"]
+  ],
+  "loop": {
+    "before": 120,
+    "after": 121
+  }
+}

@@ -1,0 +1,41 @@
+import { z } from "zod";
+export const cursor = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.int().nonnegative());
+const count = z.int().nonnegative();
+export const matchSchema = z.object({
+  id: z.string(),
+  home: z.string(),
+  away: z.string(),
+  status: z.enum(["waiting", "live", "finished"]),
+  lastSeq: count,
+  runs: count,
+  wickets: count,
+  legalBalls: count,
+  innings: z.int().positive(),
+  oversLimit: z.int().positive(),
+});
+export type Match = z.infer<typeof matchSchema>;
+export const ballSchema = z.object({
+  type: z.literal("ball"),
+  seq: z.int().positive(),
+  runs: count,
+  legal: z.boolean(),
+  wicket: z.boolean(),
+});
+const login = z.object({ email: z.email(), password: z.string().min(1) });
+export const bodies = {
+  signup: login.extend({ name: z.string().trim().min(1) }).strict(),
+  login,
+  predictions: z.object({
+    innings: z.int().positive(),
+    over: z.int().positive(),
+    bucket: z.enum(["0-5", "6-10", "11+"]),
+  }),
+  chat: z.object({ text: z.string().trim().min(1) }),
+  ask: z.object({ question: z.string().trim().min(1) }),
+};
+export const overs = (legal: number) =>
+  Math.floor(legal / 6) + "." + (legal % 6);
