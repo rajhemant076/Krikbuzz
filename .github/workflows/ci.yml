@@ -1,0 +1,32 @@
+name: phase-one
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/postgres
+      TEST_DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: docker build -t krikbuzz .
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm start &
+          curl --retry 12 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
+          npm run smoke
+          node scripts/browser.mjs
