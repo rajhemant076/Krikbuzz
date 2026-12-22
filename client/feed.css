@@ -1,0 +1,73 @@
+.play {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 22px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e7eeed;
+  font-variant-numeric: tabular-nums;
+}
+.play:last-child {
+  border-bottom: 0;
+}
+.play p {
+  margin: 2px 0 0;
+}
+.ball-number {
+  width: 30px;
+  color: #54696c;
+  font-size: 13px;
+}
+.outcome {
+  display: grid;
+  place-items: center;
+  background: #ebf1f0;
+  color: #28545a;
+  border-radius: 50%;
+  width: 37px;
+  height: 37px;
+  font-weight: 750;
+  flex-shrink: 0;
+}
+.outcome[data-kind="6"] {
+  background: #6246c4;
+  color: white;
+}
+.outcome[data-kind="4"] {
+  background: #087257;
+  color: white;
+}
+.outcome[data-kind="W"] {
+  background: #b12e44;
+  color: white;
+}
+.total {
+  margin-left: auto;
+  text-align: right;
+  font-weight: 650;
+}
+.total p {
+  font-weight: 400;
+}
+.match-note {
+  margin-top: 13px;
+  font-size: 14px;
+  color: #9af5c9;
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .play {
+    gap: 9px;
+    margin: 0 12px;
+  }
+  .play p {
+    font-size: 11px;
+  }
+  .outcome {
+    height: 32px;
+    width: 32px;
+  }
+  .ball-number {
+    width: 23px;
+  }
+}

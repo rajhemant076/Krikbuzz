@@ -14,6 +14,8 @@ import "@fontsource-variable/inter";
 import "@fontsource/barlow-condensed/700.css";
 import { matchSchema, overs, type Match } from "../shared/contract";
 import "./style.css";
+import { deliverySchema, runRate, type Delivery } from "../shared/cricket";
+import { Feed, matchNote } from "./feed";
 import { Account } from "./Account";
 
 function Ball() {
@@ -185,7 +187,7 @@ function Team({ name }: { name: string }) {
     </div>
   );
 }
-function Dashboard({ match: m }: { match: Match }) {
+function Dashboard({ match: m, balls }: { match: Match; balls: Delivery[] }) {
   const [view, setView] = useState("Ball by ball");
   const [expanded, setExpanded] = useState(false);
   const waiting = m.status === "waiting";
@@ -193,7 +195,7 @@ function Dashboard({ match: m }: { match: Match }) {
     <main>
       <div className="flex items-center justify-between mb-5">
         <h1>Match centre</h1>
-        <span className="tag">DEMO MATCH</span>
+        <span className="tag">DEMO · GAME {m.gameNo ?? 1}</span>
       </div>
       <section className="hero" aria-label="Scoreboard">
         <Field />
@@ -207,7 +209,11 @@ function Dashboard({ match: m }: { match: Match }) {
             <span className="vs">vs</span>
             <Team name={m.away} />
           </div>
-          <div className="flex items-baseline gap-4">
+          <div
+            className="flex items-baseline gap-4"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             <strong>
               {m.runs}/{m.wickets}
             </strong>
@@ -223,6 +229,7 @@ function Dashboard({ match: m }: { match: Match }) {
               {m.legalBalls ? ((6 * m.runs) / m.legalBalls).toFixed(2) : "—"}
             </span>
           </div>
+          {!waiting && <div className="match-note">{matchNote(m)}</div>}
         </div>
       </section>
       <div className="grid gap-5 mt-5 md:grid-cols-[1.9fr_1fr]">
@@ -239,17 +246,21 @@ function Dashboard({ match: m }: { match: Match }) {
             ))}
           </div>
           {view === "Ball by ball" ? (
-            <div className="empty">
-              <div className="disc">
-                <Radio size={29} />
+            balls.length ? (
+              <Feed balls={balls} />
+            ) : (
+              <div className="empty">
+                <div className="disc">
+                  <Radio size={29} />
+                </div>
+                <h2>Waiting for the first ball</h2>
+                <p>Each delivery will appear here once play begins.</p>
               </div>
-              <h2>Waiting for the first ball</h2>
-              <p>Each delivery will appear here once play begins.</p>
-            </div>
+            )
           ) : (
             <div className="p-6">
               <h2>
-                {m.home} · Innings {m.innings}
+                {m.innings === 1 ? m.home : m.away} · Innings {m.innings}
               </h2>
               <dl>
                 {[
@@ -257,6 +268,8 @@ function Dashboard({ match: m }: { match: Match }) {
                   ["Wickets", m.wickets],
                   ["Legal deliveries", m.legalBalls],
                   ["Overs", overs(m.legalBalls)],
+                  ["Run rate", runRate(m.runs, m.legalBalls).toFixed(2)],
+                  ["Target", m.target ?? "—"],
                 ].map(([label, n]) => (
                   <div key={label}>
                     <dt>{label}</dt>
@@ -295,8 +308,9 @@ function Dashboard({ match: m }: { match: Match }) {
           </button>
           {expanded && (
             <p>
-              This preview connects to the match server. The automatic ball
-              simulator is coming in the next phase.
+              The automatic ball simulator plays two five-over innings. A new
+              game starts after the chase. Wides and no-balls add runs without
+              using a legal delivery.
             </p>
           )}
         </section>
@@ -306,6 +320,7 @@ function Dashboard({ match: m }: { match: Match }) {
 }
 function App() {
   const [match, setMatch] = useState<Match>();
+  const [balls, setBalls] = useState<Delivery[]>([]);
   const [attempt, retry] = useState(0);
   const [status, setStatus] = useState("Connecting");
   const [error, setError] = useState("");
@@ -313,6 +328,7 @@ function App() {
     const abort = new AbortController();
     let socket: WebSocket | undefined;
     let reconnect: number | undefined;
+    let last: number | undefined;
     setError("");
     setStatus("Connecting");
     async function connect() {
@@ -329,15 +345,56 @@ function App() {
           setStatus("Unavailable");
           return;
         }
-        setMatch(m);
+        if (last === undefined) {
+          const history = await fetch(
+            "/api/matches/demo/balls?since=" + Math.max(0, m.lastSeq - 12),
+            { signal: abort.signal },
+          );
+          if (!history.ok) throw Error();
+          const recent = deliverySchema
+            .array()
+            .parse((await history.json()).balls);
+          if (abort.signal.aborted) return;
+          setBalls(
+            recent
+              .filter((b) => b.seq <= m.lastSeq && b.gameNo === m.gameNo)
+              .reverse(),
+          );
+          last = m.lastSeq;
+          setMatch(m);
+        }
         const url = new URL("/ws", location.href);
         url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
         url.search = new URLSearchParams({
           matchId: m.id,
-          since: String(m.lastSeq),
+          since: String(last),
         }).toString();
         socket = new WebSocket(url);
         socket.onopen = () => setStatus("Connected");
+        socket.onmessage = ({ data }) => {
+          if (abort.signal.aborted || last === undefined) return;
+          const event = JSON.parse(data);
+          if (event.type !== "ball") return;
+          const result = deliverySchema.safeParse(event);
+          if (!result.success || result.data.seq > last + 1) {
+            socket?.close();
+            return;
+          }
+          const b = result.data;
+          if (b.seq <= last) return;
+          last = b.seq;
+          const s = b.scoreAfter;
+          setMatch({
+            ...m,
+            ...s,
+            status: "live",
+            lastSeq: b.seq,
+            runRate: runRate(s.runs, s.legalBalls),
+          });
+          setBalls((old) =>
+            [b, ...old.filter((prev) => prev.gameNo === b.gameNo)].slice(0, 12),
+          );
+        };
         socket.onclose = () => {
           if (abort.signal.aborted) return;
           setStatus("Reconnecting");
@@ -394,7 +451,7 @@ function App() {
             </button>
           </main>
         ) : match ? (
-          <Dashboard match={match} />
+          <Dashboard match={match} balls={balls} />
         ) : (
           <main role="status">Loading match…</main>
         )}
