@@ -25,6 +25,8 @@ jobs:
       - run: npm test
       - run: docker build -t krikbuzz .
       - run: npx playwright install --with-deps chromium
+      - run: node scripts/restart.mjs
+      - run: node scripts/accounts.mjs
       - run: |
           export JWT_SECRET="$(openssl rand -hex 32)"
           npm start &

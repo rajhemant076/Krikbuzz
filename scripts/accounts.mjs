@@ -1,0 +1,84 @@
+import { chromium } from "playwright";
+import { randomUUID } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { Pool } from "pg";
+import assert from "node:assert/strict";
+if (!process.env.TEST_DATABASE_URL) throw Error("Set TEST_DATABASE_URL");
+const database = new URL(process.env.TEST_DATABASE_URL);
+const pool = new Pool({ connectionString: database.href });
+const schema = "accounts_" + randomUUID().replaceAll("-", "");
+await pool.query("CREATE SCHEMA " + schema);
+database.searchParams.set("options", "-c search_path=" + schema);
+const env = {
+  ...process.env,
+  HOST: "127.0.0.1",
+  PORT: "3199",
+  DATABASE_URL: database.href,
+  JWT_SECRET: randomUUID(),
+};
+const password = randomUUID();
+let browser, child;
+try {
+  execFileSync(process.execPath, ["dist/server/seed-admin.js"], {
+    windowsHide: true,
+    env: {
+      ...env,
+      ADMIN_EMAIL: "admin@example.test",
+      ADMIN_PASSWORD: password,
+    },
+  });
+  child = spawn(process.execPath, ["dist/server/index.js"], {
+    windowsHide: true,
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await Promise.race([
+    once(child.stdout, "data"),
+    once(child, "exit").then(() => {
+      throw Error("Test server quit");
+    }),
+  ]);
+  browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || undefined,
+  });
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  page.setDefaultTimeout(8000);
+  await page.goto("http://127.0.0.1:3199");
+  const dialog = page.getByRole("dialog");
+  const button = (name) => dialog.getByRole("button", { name, exact: true });
+  for (const action of ["register", "login", "admin"]) {
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    if (action === "register") {
+      await button("Create account").click();
+      await dialog.getByLabel("Name").fill("Asha");
+    }
+    await dialog
+      .getByLabel("Email")
+      .fill(action === "admin" ? "admin@example.test" : "asha@example.test");
+    await dialog.getByLabel("Password").fill(password);
+    await button(action === "register" ? "Create account" : "Sign in").click();
+    await page
+      .getByRole("button", {
+        name: action === "admin" ? "Match admin" : "Asha",
+        exact: true,
+      })
+      .click();
+    if (action === "admin") {
+      await button("Start or resume demo").click();
+      await page.getByText("Simulator running.").waitFor();
+    } else assert.equal(await button("Start or resume demo").count(), 0);
+    await button("Sign out").click();
+    await dialog.waitFor({ state: "hidden" });
+    console.log(action, "passed");
+  }
+} finally {
+  await browser?.close();
+  if (child && child.exitCode === null) {
+    const done = once(child, "exit");
+    child.kill();
+    await done;
+  }
+  await pool.query("DROP SCHEMA " + schema + " CASCADE");
+  await pool.end();
+}
