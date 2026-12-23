@@ -8,7 +8,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 850 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto("http://127.0.0.1:3000");
+    await page.goto(process.argv[2] ?? "http://127.0.0.1:3000");
     await page
       .getByText("Connected", { exact: true })
       .waitFor({ timeout: 8000 });
@@ -47,6 +47,26 @@ try {
       true,
     );
     await page.keyboard.press("Escape");
+    if (width === 360) {
+      await page.context().setOffline(true);
+      await page.getByText(/Last saved score/).waitFor({ timeout: 5000 });
+      const cursor = Number(
+        (await page.getByText(/^#\d+$/).innerText()).slice(1),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const resumed = page.waitForEvent("websocket", { timeout: 10000 });
+      await page.context().setOffline(false);
+      const ws = await resumed;
+      assert.equal(new URL(ws.url()).searchParams.get("since"), String(cursor));
+      await page
+        .getByText("Connected", { exact: true })
+        .waitFor({ timeout: 10000 });
+      assert.ok(
+        Number((await page.getByText(/^#\d+$/).innerText()).slice(1)) >=
+          cursor + 2,
+      );
+      console.log("Offline recovery passed from", cursor);
+    }
     assert.deepEqual(errors, []);
     console.log("Browser passed at", width);
     await page.close();

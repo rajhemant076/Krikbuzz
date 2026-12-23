@@ -12,9 +12,10 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "@fontsource/barlow-condensed/700.css";
-import { matchSchema, overs, type Match } from "../shared/contract";
+import { stream } from "./stream";
+import { overs, type Match } from "../shared/contract";
 import "./style.css";
-import { deliverySchema, runRate, type Delivery } from "../shared/cricket";
+import { runRate, type Delivery } from "../shared/cricket";
 import { Feed, matchNote } from "./feed";
 import { Account } from "./Account";
 
@@ -324,96 +325,18 @@ function App() {
   const [attempt, retry] = useState(0);
   const [status, setStatus] = useState("Connecting");
   const [error, setError] = useState("");
-  useEffect(() => {
-    const abort = new AbortController();
-    let socket: WebSocket | undefined;
-    let reconnect: number | undefined;
-    let last: number | undefined;
-    setError("");
-    setStatus("Connecting");
-    async function connect() {
-      try {
-        const r = await fetch("/api/matches", { signal: abort.signal });
-        if (!r.ok) throw Error();
-        const m = matchSchema
-          .array()
-          .parse(await r.json())
-          .find((m) => m.id === "demo");
-        if (abort.signal.aborted) return;
-        if (!m) {
-          setError("No demo match scheduled");
-          setStatus("Unavailable");
-          return;
-        }
-        if (last === undefined) {
-          const history = await fetch(
-            "/api/matches/demo/balls?since=" + Math.max(0, m.lastSeq - 12),
-            { signal: abort.signal },
-          );
-          if (!history.ok) throw Error();
-          const recent = deliverySchema
-            .array()
-            .parse((await history.json()).balls);
-          if (abort.signal.aborted) return;
-          setBalls(
-            recent
-              .filter((b) => b.seq <= m.lastSeq && b.gameNo === m.gameNo)
-              .reverse(),
-          );
-          last = m.lastSeq;
-          setMatch(m);
-        }
-        const url = new URL("/ws", location.href);
-        url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-        url.search = new URLSearchParams({
-          matchId: m.id,
-          since: String(last),
-        }).toString();
-        socket = new WebSocket(url);
-        socket.onopen = () => setStatus("Connected");
-        socket.onmessage = ({ data }) => {
-          if (abort.signal.aborted || last === undefined) return;
-          const event = JSON.parse(data);
-          if (event.type !== "ball") return;
-          const result = deliverySchema.safeParse(event);
-          if (!result.success || result.data.seq > last + 1) {
-            socket?.close();
-            return;
-          }
-          const b = result.data;
-          if (b.seq <= last) return;
-          last = b.seq;
-          const s = b.scoreAfter;
-          setMatch({
-            ...m,
-            ...s,
-            status: "live",
-            lastSeq: b.seq,
-            runRate: runRate(s.runs, s.legalBalls),
-          });
-          setBalls((old) =>
-            [b, ...old.filter((prev) => prev.gameNo === b.gameNo)].slice(0, 12),
-          );
-        };
-        socket.onclose = () => {
-          if (abort.signal.aborted) return;
-          setStatus("Reconnecting");
-          reconnect = window.setTimeout(connect, 3000);
-        };
-      } catch {
-        if (!abort.signal.aborted) {
-          setError("Could not load the match");
-          setStatus("Offline");
-        }
-      }
-    }
-    void connect();
-    return () => {
-      abort.abort();
-      socket?.close();
-      clearTimeout(reconnect);
-    };
-  }, [attempt]);
+  useEffect(
+    () =>
+      stream(
+        ({ match, balls }) => {
+          setMatch(match);
+          setBalls(balls);
+        },
+        setStatus,
+        setError,
+      ),
+    [attempt],
+  );
   return (
     <>
       <header>
@@ -451,7 +374,14 @@ function App() {
             </button>
           </main>
         ) : match ? (
-          <Dashboard match={match} balls={balls} />
+          <>
+            {status !== "Connected" && (
+              <div role="alert" className="mt-4 rounded-lg bg-amber-100 p-3">
+                {status} · Last saved score, delivery #{match.lastSeq}
+              </div>
+            )}
+            <Dashboard match={match} balls={balls} />
+          </>
         ) : (
           <main role="status">Loading match…</main>
         )}
