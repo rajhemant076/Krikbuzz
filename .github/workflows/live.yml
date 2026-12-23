@@ -1,0 +1,36 @@
+name: Public 50-client acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/live.yml']
+permissions:
+  contents: read
+concurrency: public-live-test
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Measure 50 clients for 100 balls and reconnect 10
+        run: npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
+      - name: Publish measurements
+        if: always()
+        run: |
+          if test -f test-results/report.json; then
+            echo '### Delivery report' >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat test-results/report.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Delivery report::$(jq -c . test-results/report.json)"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-measurements
+          path: test-results/*.json

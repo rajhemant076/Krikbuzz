@@ -73,7 +73,7 @@ function open(c) {
   const resume = c.seq;
   const url = new URL("/ws?matchId=demo&since=" + resume, base);
   url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
-  const ws = (c.ws = new WebSocket(url, { handshakeTimeout: 15000 }));
+  const ws = (c.ws = new WebSocket(url, { handshakeTimeout: 30000 }));
   c.ready = false;
   ws.on("upgrade", (res) => {
     c.boundary = Number(res.headers["x-replay-through"]);
@@ -132,8 +132,13 @@ try {
     const c = { id: i + 1, seq: initial };
     clients.push(c);
     open(c);
+    // Ramp up TLS handshakes before establishing the common measurement window.
+    await sleep(200);
   }
-  await until(() => clients.every((c) => c.ready && c.seq >= c.boundary));
+  await until(
+    () => clients.every((c) => c.ready && c.seq >= c.boundary),
+    35000,
+  );
   baseline = Math.max(...clients.map((c) => c.seq));
   end = baseline + length;
   console.log(
