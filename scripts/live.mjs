@@ -1,0 +1,247 @@
+import { WebSocket } from "ws";
+import { parseArgs } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+const { values: opts } = parseArgs({
+  options: {
+    url: { type: "string" },
+    clients: { type: "string", default: "50" },
+    balls: { type: "string", default: "100" },
+    revision: { type: "string", default: "unspecified" },
+  },
+});
+const base = new URL(opts.url);
+const n = Number(opts.clients),
+  length = Number(opts.balls);
+assert.ok(
+  Number.isInteger(n) &&
+    n >= 2 &&
+    n <= 50 &&
+    Number.isInteger(length) &&
+    length > 0,
+);
+const started = new Date().toISOString();
+const failures = [],
+  probes = [],
+  samples = [],
+  clients = [],
+  recoveries = [];
+async function get(path) {
+  const res = await fetch(new URL(path, base), {
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(res.status, 200, path);
+  return res.json();
+}
+async function head() {
+  return (await get("/api/matches")).find((m) => m.id === "demo").lastSeq;
+}
+async function calibrate() {
+  for (let i = 0; i < 7; i++) {
+    const start = Date.now();
+    const res = await fetch(new URL("/api/health?t=" + start, base), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(12000),
+    });
+    const end = Date.now();
+    assert.ok(
+      res.ok && res.headers.has("x-server-time-ms"),
+      "Timing header unavailable",
+    );
+    const stamp = Number(res.headers.get("x-server-time-ms"));
+    await res.text();
+    probes.push({
+      start,
+      end,
+      stamp,
+      low: stamp - end - 1,
+      high: stamp - start + 1,
+    });
+  }
+}
+async function until(done, timeout = 20000) {
+  const end = Date.now() + timeout;
+  while (!done()) {
+    if (failures.length) throw Error(failures[0]);
+    if (Date.now() > end) throw Error("Timed out waiting for clients");
+    await sleep(30);
+  }
+}
+function open(c) {
+  const resume = c.seq;
+  const url = new URL("/ws?matchId=demo&since=" + resume, base);
+  url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+  const ws = (c.ws = new WebSocket(url, { handshakeTimeout: 15000 }));
+  c.ready = false;
+  ws.on("upgrade", (res) => {
+    c.boundary = Number(res.headers["x-replay-through"]);
+    if (!Number.isSafeInteger(c.boundary) || c.boundary < resume)
+      failures.push("Invalid replay boundary");
+  });
+  ws.on("open", () => {
+    c.ready = true;
+  });
+  ws.on("error", (err) => {
+    if (c.ws === ws) failures.push("Client " + c.id + " " + err.message);
+  });
+  ws.on("close", () => {
+    if (c.ws === ws) failures.push("Unexpected disconnect " + c.id);
+  });
+  ws.on("message", (frame) => {
+    const received = Date.now();
+    if (c.ws !== ws) return;
+    try {
+      const b = JSON.parse(frame.toString());
+      if (b.type !== "ball") return;
+      assert.equal(
+        b.seq,
+        c.seq + 1,
+        "Sequence mismatch at client " +
+          c.id +
+          " expecting " +
+          (c.seq + 1) +
+          " received " +
+          b.seq,
+      );
+      assert.ok(Number.isSafeInteger(b.createdAtMs));
+      c.seq = b.seq;
+      samples.push({
+        id: c.id,
+        seq: b.seq,
+        created: b.createdAtMs,
+        received,
+        replay: b.seq <= c.boundary,
+      });
+    } catch (e) {
+      failures.push(e.message);
+    }
+  });
+}
+function close(c) {
+  const ws = c.ws;
+  c.ws = null;
+  ws?.terminate();
+}
+let baseline, end, finish;
+try {
+  await calibrate();
+  const initial = await head();
+  for (let i = 0; i < n; i++) {
+    const c = { id: i + 1, seq: initial };
+    clients.push(c);
+    open(c);
+  }
+  await until(() => clients.every((c) => c.ready && c.seq >= c.boundary));
+  baseline = Math.max(...clients.map((c) => c.seq));
+  end = baseline + length;
+  console.log(
+    "Connected",
+    n,
+    "clients. Measuring",
+    baseline + 1,
+    "through",
+    end,
+  );
+  for (let target = baseline; target < end;) {
+    target = Math.min(target + 10, end);
+    await until(() => clients.every((c) => c.seq >= target), 40000);
+    console.log("All clients reached", target);
+  }
+  const subset = clients.slice(0, Math.max(1, Math.floor(n / 5)));
+  for (const c of subset) {
+    close(c);
+    recoveries.push({ id: c.id, since: c.seq });
+  }
+  await until(() => clients.at(-1).seq >= end + 5, 25000);
+  const before = await head();
+  for (const c of subset) {
+    const record = recoveries[c.id - 1];
+    record.started = Date.now();
+    open(c);
+    await sleep(40);
+  }
+  await until(() => subset.every((c) => c.ready && c.seq >= c.boundary));
+  for (const c of subset) {
+    const record = recoveries[c.id - 1];
+    record.through = c.boundary;
+    assert.ok(record.through >= before && record.through - record.since >= 5);
+    record.durationMs =
+      samples.find((s) => s.id === c.id && s.seq === record.through).received -
+      record.started;
+  }
+  finish = Math.max(...subset.map((c) => c.boundary)) + 10;
+  await until(() => clients.every((c) => c.seq >= finish), 40000);
+  for (const c of clients) close(c);
+  await calibrate();
+  const { balls } = await get("/api/matches/demo/balls?since=" + baseline);
+  assert.ok(balls.length >= finish - baseline);
+  const measured = samples.filter((s) => s.seq > baseline && s.seq <= finish);
+  for (const s of measured) {
+    const persisted = balls[s.seq - baseline - 1];
+    assert.equal(persisted.seq, s.seq);
+    assert.equal(persisted.createdAtMs, s.created);
+  }
+  assert.equal(measured.length, n * (finish - baseline));
+  assert.equal(
+    measured.filter((s) => s.seq <= end && !s.replay).length,
+    n * length,
+  );
+  assert.equal(
+    measured.filter((s) => s.replay).length,
+    recoveries.reduce((sum, r) => sum + r.through - r.since, 0),
+  );
+  assert.deepEqual(failures, []);
+  const low = Math.max(...probes.map((p) => p.low)),
+    high = Math.min(...probes.map((p) => p.high));
+  assert.ok(low <= high, "Clock changed during test");
+  const live = measured.filter((s) => !s.replay);
+  const upper = live
+    .map((s) => s.received - s.created + high)
+    .sort((a, b) => a - b);
+  assert.ok(upper[0] >= 0, "Clock calibration invalid");
+  const percentile = (p) => upper[Math.ceil(p * upper.length) - 1];
+  const report = {
+    started,
+    ended: new Date().toISOString(),
+    origin: base.origin,
+    revision: opts.revision,
+    clients: n,
+    baseline,
+    steadyBalls: length,
+    steadyPairs: n * length,
+    finish,
+    livePairs: live.length,
+    replayed: measured.length - live.length,
+    reconnects: recoveries.length,
+    clockOffsetBoundsMs: [low, high],
+    latencyUpperMs: {
+      p50: percentile(0.5),
+      p95: percentile(0.95),
+      p99: percentile(0.99),
+      max: upper.at(-1),
+    },
+    lateOrUncertain: upper.filter((x) => x >= 1000).length,
+    worstReplayMs: Math.max(...recoveries.map((r) => r.durationMs)),
+    sequenceErrors: 0,
+  };
+  console.log(JSON.stringify(report, null, 2));
+  await mkdir("test-results", { recursive: true });
+  await writeFile(
+    "test-results/report.json",
+    JSON.stringify(report, null, 2) + "\n",
+  );
+  assert.equal(
+    report.lateOrUncertain,
+    0,
+    "Cannot certify every live pair below 1s",
+  );
+} finally {
+  clients.forEach(close);
+  await mkdir("test-results", { recursive: true });
+  await writeFile(
+    "test-results/measurements.json",
+    JSON.stringify({ started, probes, recoveries, samples, failures }),
+  );
+}

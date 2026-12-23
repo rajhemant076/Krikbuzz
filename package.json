@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "test:live": "node scripts/live.mjs",
     "seed:admin": "tsx --env-file-if-exists=.env server/seed-admin.ts",
     "dev": "tsx watch --env-file-if-exists=.env server/index.ts",
     "start": "node --env-file-if-exists=.env dist/server/index.js",
