@@ -2,7 +2,7 @@
 
 [Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
 
-Phase 3 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
+Phase 4 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
 
 [Roadmap](PROJECT-PLAN.md) · [OpenAPI](docs/openapi.json) · [Examples](tests/fixtures.json) · [Contract tests](tests/contract.test.ts)
 
@@ -65,7 +65,7 @@ node scripts/browser.mjs
 
 Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results.
 
-| Endpoint | Phase 3 |
+| Endpoint | Phase 4 |
 |---|---|
 | GET /api/health | Exact liveness response `{"status":"ok"}` |
 | GET /api/matches | Array with demo and current snapshot |
@@ -74,10 +74,22 @@ Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database t
 | POST /api/auth/signup | Send email, password and name. Returns token and user. |
 | POST /api/auth/login | Send email and password. Returns token and user. |
 | POST /api/matches/demo/simulate | Send Authorization: Bearer <token> as admin. Repeated calls preserve the current game. |
+| POST /api/matches/demo/predictions | Fan bearer token and JSON such as `{"innings":1,"over":2,"bucket":"6-10"}`. |
+| GET /api/matches/demo/leaderboard | Public game ranks. A bearer token adds only your own pick history to your row. |
 
 For a different deployment use `npm run smoke -- https://your-host.example`. The smoke test checks health, demo, history and the WebSocket handshake. It does not certify one-second delivery or load capacity.
 
-OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Predictions, leaderboard, chat and Ask are planned. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Chat and Ask are planned. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+
+## Predictions and leaderboard
+
+Sign in as a fan, choose a runs range for the indicated over and press **Lock prediction**. Your submission is final. The demo uses one-based innings and over numbers. The next target follows the last over that started, including when the latest delivery was a wide or no-ball. Once the sixth legal ball is delivered, the target remains available until its first delivery. The final over has no following over in the same innings. Between innings the first over of the chase is available. New games reset standings and preserve historical rows.
+
+Both writers lock the same match row. The server rechecks the latest committed delivery and then inserts under a unique match/game/innings/over/user constraint. HTTP 409 indicates an unavailable over, duplicate pick or stale optional X-Game-No header. The browser sends this header to guard against old forms after a loop. Without it the current game at acceptance applies.
+
+The sixth legal delivery settles pending picks in the delivery transaction. The sum includes extras. The buckets are 0-5, 6-10 and 11+. Exact picks earn 10, adjacent picks earn 3, and opposite picks earn 0. Incomplete and unplayed overs are void. Ranks use the sum across both innings with shared positions on ties. A separate WebSocket message with type `leaderboard`, gameNo and public rows updates standings. It never advances the delivery cursor or contains private picks.
+
+With TEST_DATABASE_URL configured, the integration tests cover duplicate requests, closed targets, retrying settlement, ties, voids, multiple sockets and game resets. The browser account script uses a fresh schema and two browser contexts to check that the guest sees the award without seeing private picks.
 
 ## Reconnect and delivery guarantees
 

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Krikbuzz Live",
-    "version": "0.2.0",
+    "version": "0.4.0",
     "description": "x-phase is the planned release phase. WebSocket upgrade is described as HTTP GET."
   },
   "paths": {
@@ -204,6 +204,27 @@
         ],
         "x-message": {
           "$ref": "#/components/schemas/Ball"
+        },
+        "x-leaderboard-message": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "leaderboard"
+              ]
+            },
+            "gameNo": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Rank"
+              }
+            }
+          }
         }
       }
     },
@@ -212,10 +233,26 @@
         "x-phase": 4,
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Accepted once before the first delivery of this over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPrediction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid innings, over or bucket"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "403": {
+            "description": "Fans only"
+          },
+          "404": {
+            "description": "Match not found"
           },
           "409": {
             "description": "Duplicate or locked"
@@ -228,6 +265,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-Game-No",
+            "in": "header",
+            "required": false,
+            "description": "Optional guard against submitting across a demo loop",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         ],
@@ -259,11 +306,17 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/Rank"
                   }
                 }
               }
             }
+          },
+          "401": {
+            "description": "Invalid bearer token supplied"
+          },
+          "404": {
+            "description": "Unknown match"
           }
         },
         "parameters": [
@@ -274,6 +327,12 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "security": [
+          {},
+          {
+            "bearer": []
           }
         ]
       }
@@ -594,6 +653,24 @@
           },
           "runRate": {
             "type": "number"
+          },
+          "predictionTarget": {
+            "type": "object",
+            "nullable": true,
+            "required": [
+              "innings",
+              "over"
+            ],
+            "properties": {
+              "innings": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "over": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         }
       },
@@ -784,6 +861,84 @@
           "partner",
           "freeHit"
         ]
+      },
+      "SavedPrediction": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Prediction"
+          },
+          {
+            "type": "object",
+            "required": [
+              "gameNo",
+              "points",
+              "state",
+              "actualRuns"
+            ],
+            "properties": {
+              "gameNo": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "scored",
+                  "void"
+                ]
+              },
+              "actualRuns": {
+                "type": "integer",
+                "minimum": 0,
+                "nullable": true
+              },
+              "points": {
+                "type": "integer",
+                "minimum": 0,
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "Rank": {
+        "type": "object",
+        "required": [
+          "rank",
+          "userId",
+          "name",
+          "points",
+          "scored"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scored": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "picks": {
+            "type": "array",
+            "description": "Only the signed-in user's own picks",
+            "items": {
+              "$ref": "#/components/schemas/SavedPrediction"
+            }
+          }
+        }
       }
     }
   }
