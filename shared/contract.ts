@@ -21,6 +21,10 @@ export const matchSchema = z.object({
   target: z.int().positive().nullable().optional(),
   end: inningsState.shape.end.optional(),
   runRate: z.number().optional(),
+  predictionTarget: z
+    .object({ innings: z.int().positive(), over: z.int().positive() })
+    .nullable()
+    .optional(),
 });
 export type Match = z.infer<typeof matchSchema>;
 export const ballSchema = z.object({

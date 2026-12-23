@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { Pool } from "pg";
 import { matchSchema } from "../shared/contract.js";
 import { runRate } from "../shared/cricket.js";
+import { nextOver } from "../shared/predictions.js";
 
 export function database(url = process.env.DATABASE_URL) {
   if (!url) throw Error("Set DATABASE_URL before starting Krikbuzz");
@@ -42,7 +43,8 @@ export function repository(pool: Pool) {
   return {
     async matches() {
       const result = await pool.query(
-        'SELECT id,home,away,status,last_seq AS "lastSeq",runs,wickets,legal_balls AS "legalBalls",innings,overs_limit AS "oversLimit",state FROM matches ORDER BY id',
+        `SELECT id,home,away,status,last_seq AS "lastSeq",runs,wickets,legal_balls AS "legalBalls",innings,overs_limit AS "oversLimit",state,
+          (SELECT event->>'over' FROM balls WHERE match_id=matches.id AND seq=matches.last_seq) AS played FROM matches ORDER BY id`,
       );
       return matchSchema.array().parse(
         result.rows.map((row) =>
@@ -50,6 +52,12 @@ export function repository(pool: Pool) {
             ? {
                 ...row,
                 ...row.state,
+                predictionTarget: nextOver(
+                  row.innings,
+                  Number(row.played),
+                  row.oversLimit,
+                  !!row.state.end,
+                ),
                 runRate: runRate(row.runs, row.legalBalls),
               }
             : row,

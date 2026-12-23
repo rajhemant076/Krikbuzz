@@ -106,7 +106,11 @@ export async function settle(tx: PoolClient, id: string, ball: Delivery) {
     );
 }
 
-export async function rankings(db: Pool, id: string, userId?: string) {
+export async function rankings(
+  db: Pool,
+  id: string,
+  userId?: string,
+): Promise<Ranking[]> {
   const { rows } = await db.query<Ranking>(
     `
  WITH totals AS (

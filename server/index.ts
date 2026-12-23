@@ -14,6 +14,7 @@ const { app, server, sockets } = createApp(
   repository(pool),
   authentication(pool),
   demo,
+  pool,
 );
 if (process.argv[1].endsWith(".ts")) {
   const { createServer } = await import("vite");
