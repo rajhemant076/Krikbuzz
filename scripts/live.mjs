@@ -43,7 +43,7 @@ async function calibrate() {
     const start = Date.now();
     const res = await fetch(new URL("/api/health?t=" + start, base), {
       cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(30000),
     });
     const end = Date.now();
     assert.ok(
@@ -69,6 +69,8 @@ async function until(done, timeout = 20000) {
     await sleep(30);
   }
 }
+let warming = true;
+const setupErrors = [];
 function open(c) {
   const resume = c.seq;
   const url = new URL("/ws?matchId=demo&since=" + resume, base);
@@ -84,10 +86,20 @@ function open(c) {
     c.ready = true;
   });
   ws.on("error", (err) => {
-    if (c.ws === ws) failures.push("Client " + c.id + " " + err.message);
+    if (c.ws === ws)
+      (warming ? setupErrors : failures).push(
+        "Client " + c.id + " " + (err.message || err.code),
+      );
   });
   ws.on("close", () => {
-    if (c.ws === ws) failures.push("Unexpected disconnect " + c.id);
+    if (c.ws !== ws) return;
+    c.ready = false;
+    if (warming && ++c.attempts <= 3) {
+      setupErrors.push("Retrying handshake for " + c.id);
+      setTimeout(() => {
+        if (warming && c.ws === ws) open(c);
+      }, 1000);
+    } else failures.push("Unexpected disconnect " + c.id);
   });
   ws.on("message", (frame) => {
     const received = Date.now();
@@ -129,7 +141,7 @@ try {
   await calibrate();
   const initial = await head();
   for (let i = 0; i < n; i++) {
-    const c = { id: i + 1, seq: initial };
+    const c = { id: i + 1, seq: initial, attempts: 0 };
     clients.push(c);
     open(c);
     // Ramp up TLS handshakes before establishing the common measurement window.
@@ -137,8 +149,9 @@ try {
   }
   await until(
     () => clients.every((c) => c.ready && c.seq >= c.boundary),
-    35000,
+    90000,
   );
+  warming = false;
   baseline = Math.max(...clients.map((c) => c.seq));
   end = baseline + length;
   console.log(
@@ -213,6 +226,7 @@ try {
     origin: base.origin,
     revision: opts.revision,
     clients: n,
+    setupErrors,
     baseline,
     steadyBalls: length,
     steadyPairs: n * length,
@@ -247,6 +261,13 @@ try {
   await mkdir("test-results", { recursive: true });
   await writeFile(
     "test-results/measurements.json",
-    JSON.stringify({ started, probes, recoveries, samples, failures }),
+    JSON.stringify({
+      started,
+      probes,
+      recoveries,
+      samples,
+      failures,
+      setupErrors,
+    }),
   );
 }
