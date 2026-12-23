@@ -1,0 +1,143 @@
+import type { IncomingMessage, Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { WebSocket, WebSocketServer } from "ws";
+import type { repository } from "./db.js";
+import type { simulator } from "./simulator.js";
+import { cursor } from "../shared/contract.js";
+type Store = ReturnType<typeof repository>;
+type Peer = {
+  match: string;
+  alive: boolean;
+  advance: (seq: number, frame?: string) => void;
+};
+
+// A moving high-water mark replaces an unbounded per-socket replay queue.
+// Only one reader per peer may advance the contiguous cursor.
+function peer(ws: WebSocket, match: string, since: number, store: Store): Peer {
+  let last = since,
+    target = since,
+    reading = false;
+  function write(seq: number, frame: string) {
+    if (seq !== last + 1) throw Error("Non-contiguous history");
+    ws.send(frame);
+    last = seq;
+  }
+  async function drain() {
+    reading = true;
+    try {
+      while (last < target && ws.readyState === WebSocket.OPEN) {
+        const rows = await store.history(match, last, 128);
+        if (!rows.length) throw Error("Missing committed delivery");
+        for (const row of rows) {
+          if (row.seq > target) break;
+          const deadline = Date.now() + 5000;
+          while (ws.bufferedAmount > 256 * 1024) {
+            if (Date.now() >= deadline) {
+              ws.close(1013, "Slow reader");
+              return;
+            }
+            await delay(25);
+          }
+          if (ws.readyState !== WebSocket.OPEN) return;
+          write(row.seq, JSON.stringify(row));
+        }
+      }
+    } catch {
+      ws.close(1011, "Replay unavailable");
+    } finally {
+      reading = false;
+    }
+  }
+  return {
+    match,
+    alive: true,
+    advance(seq, frame) {
+      if (seq <= last || ws.readyState !== WebSocket.OPEN) return;
+      target = Math.max(target, seq);
+      if (reading) return;
+      if (frame && seq === last + 1 && ws.bufferedAmount < 256 * 1024)
+        write(seq, frame);
+      else void drain();
+    },
+  };
+}
+
+export function liveHub(
+  server: Server,
+  store: Store,
+  demo?: Pick<ReturnType<typeof simulator>, "subscribe">,
+) {
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  const peers = new Map<WebSocket, Peer>();
+  const boundaries = new WeakMap<IncomingMessage, number>();
+  sockets.on("headers", (headers, req) =>
+    headers.push("X-Replay-Through: " + boundaries.get(req)),
+  );
+  const off = demo?.subscribe((ball) => {
+    const frame = JSON.stringify(ball);
+    for (const p of peers.values())
+      if (p.match === "demo") p.advance(ball.seq, frame);
+  });
+  server.on("upgrade", async (req, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    const reject = (status: string) =>
+      socket.end("HTTP/1.1 " + status + "\r\nConnection: close\r\n\r\n");
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const id = url.searchParams.get("matchId");
+      const since = cursor.safeParse(url.searchParams.get("since") ?? "0");
+      if (url.pathname !== "/ws" || !id || !since.success)
+        return reject("400 Bad Request");
+      const match = (await store.matches()).find((m) => m.id === id);
+      if (!match) return reject("404 Not Found");
+      if (since.data > match.lastSeq) return reject("409 Conflict");
+      boundaries.set(req, match.lastSeq);
+      sockets.handleUpgrade(req, socket, head, (ws) => {
+        const p = peer(ws, id, since.data, store);
+        peers.set(ws, p);
+        ws.once("close", () => peers.delete(ws));
+        ws.on("error", () => ws.terminate());
+        ws.on("pong", () => {
+          p.alive = true;
+        });
+        p.advance(match.lastSeq);
+      });
+    } catch {
+      reject("503 Service Unavailable");
+    }
+  });
+  // Repair lost notifications (including a commit during handshake) with one shared read.
+  let checking = false;
+  const repair = setInterval(async () => {
+    if (checking || !peers.size) return;
+    checking = true;
+    try {
+      const heads = new Map(
+        (await store.matches()).map((m) => [m.id, m.lastSeq]),
+      );
+      for (const p of peers.values()) p.advance(heads.get(p.match) ?? 0);
+    } catch {
+      /* transient database failure, retry at next check */
+    } finally {
+      checking = false;
+    }
+  }, 400);
+  const heartbeat = setInterval(() => {
+    for (const [ws, p] of peers) {
+      if (!p.alive) {
+        ws.terminate();
+        continue;
+      }
+      p.alive = false;
+      if (ws.readyState === WebSocket.OPEN) ws.ping();
+    }
+  }, 15000);
+  repair.unref();
+  heartbeat.unref();
+  server.once("close", () => {
+    clearInterval(heartbeat);
+    clearInterval(repair);
+    off?.();
+  });
+  return sockets;
+}

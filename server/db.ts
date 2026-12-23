@@ -44,24 +44,22 @@ export function repository(pool: Pool) {
       const result = await pool.query(
         'SELECT id,home,away,status,last_seq AS "lastSeq",runs,wickets,legal_balls AS "legalBalls",innings,overs_limit AS "oversLimit",state FROM matches ORDER BY id',
       );
-      return matchSchema
-        .array()
-        .parse(
-          result.rows.map((row) =>
-            row.state
-              ? {
-                  ...row,
-                  ...row.state,
-                  runRate: runRate(row.runs, row.legalBalls),
-                }
-              : row,
-          ),
-        );
+      return matchSchema.array().parse(
+        result.rows.map((row) =>
+          row.state
+            ? {
+                ...row,
+                ...row.state,
+                runRate: runRate(row.runs, row.legalBalls),
+              }
+            : row,
+        ),
+      );
     },
-    async history(id: string, since: number) {
+    async history(id: string, since: number, limit?: number) {
       const result = await pool.query(
-        "SELECT COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) AS ball FROM balls WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq",
-        [id, since],
+        "SELECT COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) AS ball FROM balls WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq LIMIT $3",
+        [id, since, limit ?? null],
       );
       return result.rows.map((row) => row.ball);
     },

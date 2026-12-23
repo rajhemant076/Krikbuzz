@@ -84,7 +84,12 @@ describe("API agreement", () => {
     },
   );
   it("replays JSON frames on a real WebSocket connection", async () => {
-    const { server, sockets } = createApp(store);
+    const { server, sockets } = createApp({
+      ...store,
+      matches: async () => [
+        { ...matchSchema.parse(fixture.match), lastSeq: 3 },
+      ],
+    });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const ws = new WebSocket(
