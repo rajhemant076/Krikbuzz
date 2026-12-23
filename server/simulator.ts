@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { generate, initial } from "./cricket.js";
+import { settle } from "./predictions.js";
 import { inningsState, type Delivery } from "../shared/cricket.js";
 
 // The match lock and persisted deadline serialize competing timer ticks and restarts.
@@ -32,6 +33,7 @@ export async function advance(db: Pool, random = Math.random) {
       "UPDATE matches SET status='live', last_seq=$1, runs=$2, wickets=$3, legal_balls=$4, innings=$5, state=$6, next_due=clock_timestamp()+interval '2 seconds' WHERE id='demo'",
       [event.seq, s.runs, s.wickets, s.legalBalls, s.innings, s],
     );
+    await settle(tx, "demo", event);
     await tx.query("COMMIT");
     return event;
   } catch (error) {
