@@ -33,7 +33,7 @@ try {
       .getByRole("button", { name: "How the demo works" })
       .press("Enter");
     await page.getByText(/automatic ball simulator/).waitFor();
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const form = page.getByRole("dialog");
     await form.getByRole("button", { name: "Create account" }).click();
     await form.getByLabel("Name").fill("Asha");

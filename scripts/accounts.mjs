@@ -58,6 +58,44 @@ try {
       .fill(action === "admin" ? "admin@example.test" : "asha@example.test");
     await dialog.getByLabel("Password").fill(password);
     await button(action === "register" ? "Create account" : "Sign in").click();
+    if (action === "register") {
+      const guest = await browser.newPage({
+        viewport: { width: 1280, height: 960 },
+      });
+      await guest.goto("http://127.0.0.1:3199");
+      await guest.getByText("Connected", { exact: true }).waitFor();
+      const board = guest.getByRole("table", { name: "Live leaderboard" });
+      await page.getByRole("button", { name: "6-10", exact: true }).click();
+      await page.getByRole("button", { name: "Lock prediction" }).click();
+      await page.getByText(/Pick saved/).waitFor();
+      await board.getByText("Asha").waitFor();
+      assert.equal(await guest.locator(".receipt").count(), 0);
+      await page.screenshot({ path: "test-results/pick.png", fullPage: true });
+      await page.getByText(/runs scored/).waitFor({ timeout: 60000 });
+      const {
+        rows: [pick],
+      } = await pool.query("SELECT * FROM " + schema + ".predictions");
+      assert.equal(pick.state, "scored");
+      assert.equal(
+        pick.points,
+        pick.actual_runs >= 6 && pick.actual_runs <= 10 ? 10 : 3,
+      );
+      await board
+        .getByRole("cell", { name: String(pick.points), exact: true })
+        .waitFor();
+      await guest.screenshot({
+        path: "test-results/leaderboard.png",
+        fullPage: true,
+      });
+      console.log(
+        "Shared leaderboard passed",
+        pick.actual_runs,
+        "runs",
+        pick.points,
+        "points",
+      );
+      await guest.close();
+    }
     await page
       .getByRole("button", {
         name: action === "admin" ? "Match admin" : "Asha",
