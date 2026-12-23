@@ -1,6 +1,8 @@
 # Krikbuzz Live
 
-Phase 2 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, the current score, the simulator state and every delivery. Connected indicates a successful socket handshake.
+[Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
+
+Phase 3 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
 
 [Roadmap](PROJECT-PLAN.md) · [OpenAPI](docs/openapi.json) · [Examples](tests/fixtures.json) · [Contract tests](tests/contract.test.ts)
 
@@ -63,7 +65,7 @@ node scripts/browser.mjs
 
 Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results.
 
-| Endpoint | Phase 2 |
+| Endpoint | Phase 3 |
 |---|---|
 | GET /api/health | Exact liveness response `{"status":"ok"}` |
 | GET /api/matches | Array with demo and current snapshot |
@@ -75,7 +77,42 @@ Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database t
 
 For a different deployment use `npm run smoke -- https://your-host.example`. The smoke test checks health, demo, history and the WebSocket handshake. It does not certify one-second delivery or load capacity.
 
-OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Predictions, leaderboard, chat and Ask are planned. Unimplemented HTTP endpoints return 404. See the roadmap for the 50-client public test in Phase 3. Test fixtures are synthetic and never seed live scores.
+OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Predictions, leaderboard, chat and Ask are planned. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+
+## Reconnect and delivery guarantees
+
+On first open the browser reads the current snapshot and recent history. After network loss it shows the stale score and retries with exponential backoff and jitter. Going online triggers an immediate retry. Ten seconds of demo silence also triggers recovery. A sequence gap closes the socket without advancing the saved cursor. A fresh snapshot replaces a cached cursor ahead of the server.
+
+The server sends an X-Replay-Through upgrade header with the committed head at handshake. For each connection a single reader fills all positions after the cursor up to that head in batches of 128. During replay notifications only increase the target sequence. The reader sends every sequence in order, then transitions to direct delivery. A shared check every 400 ms catches missed notifications and handshake races. Each socket has a 256 KiB write buffer threshold, a five-second drain deadline and 15-second ping checks. An invalid cursor is rejected at upgrade, with 409 for a future sequence.
+
+## Repeat the public test
+
+### Public results · 23 December 2026
+
+Both runs used [the deployed build](https://github.com/rajhemant076/Krikbuzz/commit/bc9e69f07d4b34af86d19a566846f6db35275f14) in Singapore. The runners overlapped. Each opened its own 50 secure sockets to the public Render domain, checked 5,000 live pairs in steady state, and measured a further 700 live pairs during recovery and follow-up. Each recovered all 50 missed deliveries from 10 reconnecting clients. No sequence errors, late or uncertain live measurements were observed in either completed run.
+
+| Runner | Steady sequences | p50 | p95 | p99 | Max live | Slowest reconnect through replay |
+|---|---|---:|---:|---:|---:|---:|
+| [Windows client](evidence/phase3.json) | 268–367 | 163 ms | 283 ms | 299 ms | 305 ms | 896 ms |
+| [GitHub Actions](https://github.com/rajhemant076/Krikbuzz/actions/runs/51272325421) | 267–366 | 197 ms | 204 ms | 230 ms | 400 ms | 1,029 ms |
+
+The live columns include clock uncertainty. The last column includes opening a fresh TLS connection and replaying the whole backlog, outside the live threshold. Two preliminary Windows attempts failed during connection setup. The final Windows run used a staged start with limited setup retries enabled, and required none. No retries are allowed during measured live traffic. [Raw Windows timing samples](evidence/phase3-raw.json) include warm-up events. Filter to sequences 268 through 382 inclusive and exclude replay events for the live percentiles. The independent workflow retained its own measurements as a run artifact.
+
+Free hosting can sleep after inactivity. Render lists January 22, 2027 at 06:55 UTC as the expiration of this free database. Export or migrate the data before then. The tests cover active connections and do not establish cold-start times or universal network guarantees.
+
+### Run procedure
+
+Run against a stable deployment you control, with no code releases in progress.
+
+~~~sh
+npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --clients 50 --balls 100 --revision <deployed-commit>
+~~~
+
+The runner staggers handshakes and records any setup retries. The observation window starts after all clients connect and finish initial replay. Every socket must receive every ball in order for 100 successive deliveries. Then 10 clients disconnect for at least five balls while 40 stay online. The returning clients resume from their last sequence. The runner compares sequences and creation times with HTTP history, observes at least 10 more live balls and fails on any unexpected disconnect. The replay boundary separates historical recovery time from live latency.
+
+For each health probe, the server timestamp must fall between local request start and receipt of response headers after clock correction. The runner intersects 14 offset intervals from before and after the run, with 1 ms allowance for timestamp rounding. Assuming stable relative clocks, the largest feasible server-minus-client offset gives a conservative upper bound on receipt time minus creation time. Conflicting clock intervals or a live upper bound of 1,000 ms or more fail the test. Measurements end at the WebSocket message handler before UI rendering. They cover a single network path and an active service.
+
+Inspect test-results/report.json and test-results/measurements.json immediately after the run. The hosted workflow archives these files and publishes a summary. The workflow revision identifies the runner source. Compare Render deployment history to confirm the actual app revision. GitHub Actions also supports a manual run from the Actions tab.
 
 ## Deployment
 
@@ -84,7 +121,7 @@ The deployment unit is one long-running Node container with the built UI and API
 1. For a local container rehearsal start Docker, set POSTGRES_PASSWORD to a randomly generated URL-safe value in the shell, then run `docker compose up --build`. Stop any other process using port 3000 first. Compose uses its own persistent database volume. Use `docker compose down` to stop it.
 2. For a public release connect your Git repository to an always-on Docker web service and provision a managed PostgreSQL database in the same region. Select the repository root and Dockerfile. Use a dedicated database role and configure the provider's database URL, verified TLS settings and CA as appropriate. Store DATABASE_URL as a runtime secret. Never include the local .env file or .local directory in the image.
 3. The container binds 0.0.0.0 and uses the host's PORT or 3000. For a non-container deployment set HOST=0.0.0.0, run npm ci with dev dependencies installed, npm run build and npm start. Use one instance initially.
-4. Terminate HTTPS at the host, forward WebSocket upgrades at /ws with the query string intact, and allow idle connections beyond the 25-second ping interval. Set the liveness path to /api/health. Check /api/matches separately for database availability.
+4. Terminate HTTPS at the host, forward WebSocket upgrades at /ws with the query string and response headers intact, and allow idle connections beyond the 15-second ping interval. Set the liveness path to /api/health. Check /api/matches separately for database availability.
 5. Run the remote smoke command, open the public link on a phone and verify Connected, new deliveries and Scorecard. Record the deployment URL, Git revision and results in the release notes.
 6. For rollback redeploy the previous compatible image. Back up the database before schema changes. Do not delete the persistent volume to revert a release.
 

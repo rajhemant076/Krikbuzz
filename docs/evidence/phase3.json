@@ -1,0 +1,28 @@
+{
+  "started": "2026-12-23T07:05:50.549Z",
+  "ended": "2026-12-23T07:10:01.623Z",
+  "origin": "https://krikbuzz-live-vtsz.onrender.com",
+  "revision": "bc9e69f07d4b34af86d19a566846f6db35275f14",
+  "clients": 50,
+  "setupErrors": [],
+  "baseline": 267,
+  "steadyBalls": 100,
+  "steadyPairs": 5000,
+  "finish": 382,
+  "livePairs": 5700,
+  "replayed": 50,
+  "reconnects": 10,
+  "clockOffsetBoundsMs": [
+    -940,
+    -821
+  ],
+  "latencyUpperMs": {
+    "p50": 163,
+    "p95": 283,
+    "p99": 299,
+    "max": 305
+  },
+  "lateOrUncertain": 0,
+  "worstReplayMs": 896,
+  "sequenceErrors": 0
+}
