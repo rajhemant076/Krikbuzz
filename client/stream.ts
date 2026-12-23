@@ -1,6 +1,8 @@
 import { matchSchema, type Match } from "../shared/contract";
 import { deliverySchema, runRate, type Delivery } from "../shared/cricket";
 import { z } from "zod";
+import type { Update } from "./Predictions";
+import { nextOver } from "../shared/predictions";
 const key = "krikbuzz:demo:v1";
 const schema = z.object({
   match: matchSchema,
@@ -25,6 +27,7 @@ export function stream(
   render: (snapshot: Snapshot) => void,
   status: (value: string) => void,
   failed: (value: string) => void,
+  leaderboard: (update?: Update) => void,
 ) {
   let snapshot = restore();
   if (snapshot) render(snapshot);
@@ -113,7 +116,10 @@ export function stream(
         );
       };
       socket.onopen = () => {
-        if (id === round) progress();
+        if (id === round) {
+          leaderboard();
+          progress();
+        }
       };
       socket.onclose = () => {
         if (id === round) reconnect();
@@ -122,6 +128,10 @@ export function stream(
         if (id !== round || !snapshot) return;
         try {
           const raw = JSON.parse(data);
+          if (raw.type === "leaderboard" && Array.isArray(raw.rows)) {
+            leaderboard(raw);
+            return;
+          }
           if (raw.type !== "ball") return;
           const b = deliverySchema.parse(raw);
           const last = snapshot.match.lastSeq;
@@ -138,6 +148,12 @@ export function stream(
               status: "live",
               lastSeq: b.seq,
               runRate: runRate(s.runs, s.legalBalls),
+              predictionTarget: nextOver(
+                s.innings,
+                b.over,
+                m.oversLimit,
+                !!s.end,
+              ),
             },
             balls: [
               b,

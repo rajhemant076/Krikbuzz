@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -17,7 +17,8 @@ import { overs, type Match } from "../shared/contract";
 import "./style.css";
 import { runRate, type Delivery } from "../shared/cricket";
 import { Feed, matchNote } from "./feed";
-import { Account } from "./Account";
+import { Account, type Session } from "./Account";
+import { Predictions, type FanProps, type Update } from "./Predictions";
 
 function Ball() {
   return (
@@ -188,7 +189,11 @@ function Team({ name }: { name: string }) {
     </div>
   );
 }
-function Dashboard({ match: m, balls }: { match: Match; balls: Delivery[] }) {
+function Dashboard({
+  match: m,
+  balls,
+  ...fans
+}: { match: Match; balls: Delivery[] } & FanProps) {
   const [view, setView] = useState("Ball by ball");
   const [expanded, setExpanded] = useState(false);
   const waiting = m.status === "waiting";
@@ -233,7 +238,7 @@ function Dashboard({ match: m, balls }: { match: Match; balls: Delivery[] }) {
           {!waiting && <div className="match-note">{matchNote(m)}</div>}
         </div>
       </section>
-      <div className="grid gap-5 mt-5 md:grid-cols-[1.9fr_1fr]">
+      <div className="match-grid">
         <section className="panel">
           <div className="tabs">
             {["Ball by ball", "Scorecard"].map((t) => (
@@ -281,45 +286,56 @@ function Dashboard({ match: m, balls }: { match: Match; balls: Delivery[] }) {
             </div>
           )}
         </section>
-        <section className="panel details">
-          <h2 className="flex items-center gap-2">
-            <Info size={18} />
-            Match info
-          </h2>
-          <dl>
-            <div>
-              <dt>Match ID</dt>
-              <dd>{m.id}</dd>
-            </div>
-            <div>
-              <dt>Format</dt>
-              <dd>{m.oversLimit} overs per side</dd>
-            </div>
-            <div>
-              <dt>Last delivery</dt>
-              <dd>{m.lastSeq ? "#" + m.lastSeq : "None yet"}</dd>
-            </div>
-          </dl>
-          <button
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-          >
-            How the demo works{" "}
-            {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-          {expanded && (
-            <p>
-              The automatic ball simulator plays two five-over innings. A new
-              game starts after the chase. Wides and no-balls add runs without
-              using a legal delivery.
-            </p>
-          )}
-        </section>
+        <aside className="match-side">
+          <Predictions
+            key={(m.gameNo ?? 1) + ":" + (fans.session?.user.id ?? "guest")}
+            match={m}
+            latestOver={balls[0]?.over ?? 0}
+            {...fans}
+          />
+          <section className="panel details">
+            <h2 className="flex items-center gap-2">
+              <Info size={18} />
+              Match info
+            </h2>
+            <dl>
+              <div>
+                <dt>Match ID</dt>
+                <dd>{m.id}</dd>
+              </div>
+              <div>
+                <dt>Format</dt>
+                <dd>{m.oversLimit} overs per side</dd>
+              </div>
+              <div>
+                <dt>Last delivery</dt>
+                <dd>{m.lastSeq ? "#" + m.lastSeq : "None yet"}</dd>
+              </div>
+            </dl>
+            <button
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+            >
+              How the demo works{" "}
+              {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {expanded && (
+              <p>
+                The automatic ball simulator plays two five-over innings. A new
+                game starts after the chase. Wides and no-balls add runs without
+                using a legal delivery.
+              </p>
+            )}
+          </section>
+        </aside>
       </div>
     </main>
   );
 }
 function App() {
+  const [session, setSession] = useState<Session>();
+  const [update, setUpdate] = useState<Update>();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [match, setMatch] = useState<Match>();
   const [balls, setBalls] = useState<Delivery[]>([]);
   const [attempt, retry] = useState(0);
@@ -334,6 +350,7 @@ function App() {
         },
         setStatus,
         setError,
+        setUpdate,
       ),
     [attempt],
   );
@@ -357,7 +374,11 @@ function App() {
               )}
               {status}
             </span>
-            <Account />
+            <Account
+              session={session}
+              setSession={setSession}
+              trigger={trigger}
+            />
           </div>
         </div>
       </header>
@@ -380,7 +401,14 @@ function App() {
                 {status} · Last saved score, delivery #{match.lastSeq}
               </div>
             )}
-            <Dashboard match={match} balls={balls} />
+            <Dashboard
+              match={match}
+              balls={balls}
+              connected={status === "Connected"}
+              session={session}
+              update={update}
+              signIn={() => trigger.current?.click()}
+            />
           </>
         ) : (
           <main role="status">Loading match…</main>

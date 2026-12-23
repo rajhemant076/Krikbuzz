@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import "./account.css";
-type Session = { token: string; user: { name: string; role: "fan" | "admin" } };
-export function Account() {
+export type Session = {
+  token: string;
+  user: { id: string; name: string; role: "fan" | "admin" };
+};
+export function Account({
+  session,
+  setSession,
+  trigger,
+}: {
+  session?: Session;
+  setSession: (s?: Session) => void;
+  trigger: React.Ref<HTMLButtonElement>;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [session, setSession] = useState<Session>();
   const [signup, setSignup] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,6 +59,7 @@ export function Account() {
     <>
       <button
         className="account"
+        ref={trigger}
         onClick={() => {
           setSignup(false);
           setMessage("");

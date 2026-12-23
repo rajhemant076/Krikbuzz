@@ -1,0 +1,128 @@
+.predictions {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.pick,
+.board {
+  padding: 20px;
+}
+.predictions h2,
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.predictions h2 svg {
+  color: #087257;
+}
+.buckets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 15px 0 10px;
+}
+.buckets button,
+.submit-pick,
+.receipt {
+  border-radius: 9px;
+  min-height: 43px;
+}
+.buckets button {
+  border: 1px solid #bdd1cb;
+  font-size: 15px;
+}
+.buckets button[aria-pressed="true"] {
+  border: 2px solid #087257;
+  color: #07624a;
+  background: #dbf7e8;
+}
+.submit-pick {
+  width: 100%;
+  background: #08654f;
+  color: white;
+}
+.predictions button:disabled {
+  cursor: default;
+  opacity: 0.62;
+}
+.receipt,
+.result {
+  padding: 11px;
+  background: #e2f8ed;
+  color: #075e49;
+  border-radius: 9px;
+  margin-top: 12px;
+  font-weight: 650;
+}
+.predictions .rules {
+  font-size: 12px;
+  border-top: 1px solid #e4edeb;
+  padding-top: 11px;
+  margin-top: 14px;
+}
+.predictions [role="alert"] {
+  color: #a13335;
+}
+.rank-list {
+  margin-top: 12px;
+  overflow: auto;
+  max-height: 290px;
+}
+.board table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.board td,
+.board th {
+  padding: 10px 6px;
+  border-bottom: 1px solid #e5edea;
+  overflow-wrap: anywhere;
+}
+.board th {
+  font-size: 12px;
+  color: #506c68;
+}
+.board td:first-child {
+  width: 44px;
+}
+.board :is(th, td):last-child {
+  text-align: right;
+  font-weight: 750;
+}
+.board .me {
+  background: #e5f9ee;
+  color: #09644d;
+  font-weight: 700;
+}
+.match-grid {
+  display: grid;
+  gap: 18px;
+  margin-top: 20px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.8fr) minmax(315px, 1fr);
+}
+.match-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .match-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .match-side {
+    display: contents;
+  }
+  .predictions {
+    grid-row: 1;
+  }
+  .pick,
+  .board {
+    padding: 16px;
+  }
+  .board .rank-list {
+    max-height: 175px;
+  }
+}
