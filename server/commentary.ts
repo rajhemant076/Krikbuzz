@@ -44,6 +44,14 @@ export function narrator(model: Model) {
         ),
       );
       if (!lines.length) throw Error("Ungrounded commentary");
+      lines = lines.map((line) => {
+        const [opening, clause] = line.split(" — ");
+        if (!clause) return line;
+        const repeatsPlayer = ["{bowler}", "{batter}"].some(
+          (name) => opening.includes(name) && clause.includes(name),
+        );
+        return repeatsPlayer ? clause : line;
+      });
       cache.set(key, lines);
     }
     return lines[b.seq % lines.length]
