@@ -17,9 +17,14 @@ const env = {
   DATABASE_URL: database.href,
   JWT_SECRET: randomUUID(),
   GROQ_API_KEY: "fixture-only",
+  REDIS_URL: process.env.TEST_REDIS_URL || "",
+  REDIS_CHANNEL: schema,
+  HUB_WORKERS: "1",
 };
 const password = randomUUID();
-let browser, child;
+let browser;
+const children = [];
+const guestPort = env.REDIS_URL ? "3200" : "3199";
 try {
   execFileSync(process.execPath, ["dist/server/seed-admin.js"], {
     windowsHide: true,
@@ -29,21 +34,40 @@ try {
       ADMIN_PASSWORD: password,
     },
   });
-  child = spawn(
-    process.execPath,
-    ["--import=./tests/groq-fixture.mjs", "dist/server/index.js"],
-    {
-      windowsHide: true,
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    },
-  );
-  await Promise.race([
-    once(child.stdout, "data"),
-    once(child, "exit").then(() => {
-      throw Error("Test server quit");
-    }),
-  ]);
+  for (const port of new Set([env.PORT, guestPort])) {
+    const child = spawn(
+      process.execPath,
+      ["--import=./tests/groq-fixture.mjs", "dist/server/index.js"],
+      {
+        windowsHide: true,
+        env: { ...env, PORT: port },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+    children.push(child);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(Error("Hub startup timeout")),
+        15000,
+      );
+      let log = "";
+      child.stdout.on("data", (chunk) => {
+        log += chunk;
+        if (
+          log.includes("Krikbuzz listening") &&
+          (!env.REDIS_URL || log.includes("Redis subscribed"))
+        ) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      child.once("exit", () => {
+        clearTimeout(timer);
+        reject(Error("Test server quit"));
+      });
+    });
+  }
+  console.log("Ready hubs", children.length);
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || undefined,
   });
@@ -76,7 +100,7 @@ try {
       const guest = await browser.newPage({
         viewport: { width: 1280, height: 960 },
       });
-      await guest.goto("http://127.0.0.1:3199");
+      await guest.goto("http://127.0.0.1:" + guestPort);
       await guest.getByText("Connected", { exact: true }).waitFor();
       const board = guest.getByRole("table", { name: "Live leaderboard" });
       await page.getByText("Connected", { exact: true }).waitFor();
@@ -172,11 +196,12 @@ try {
   throw error;
 } finally {
   await browser?.close();
-  if (child && child.exitCode === null) {
-    const done = once(child, "exit");
-    child.kill();
-    await done;
-  }
+  for (const child of children)
+    if (child.exitCode === null) {
+      const done = once(child, "exit");
+      child.kill();
+      await done;
+    }
   await pool.query("DROP SCHEMA " + schema + " CASCADE");
   await pool.end();
 }
