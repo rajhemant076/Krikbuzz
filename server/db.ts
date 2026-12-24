@@ -66,7 +66,9 @@ export function repository(pool: Pool) {
     },
     async history(id: string, since: number, limit?: number) {
       const result = await pool.query(
-        "SELECT COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) AS ball FROM balls WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq LIMIT $3",
+        `SELECT CASE WHEN line IS NOT NULL THEN event||jsonb_build_object('commentary',line,'source','ai')
+        ELSE COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) END AS ball
+        FROM balls LEFT JOIN commentary USING(match_id,seq) WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq LIMIT $3`,
         [id, since, limit ?? null],
       );
       return result.rows.map((row) => row.ball);

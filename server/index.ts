@@ -1,4 +1,6 @@
 import express from "express";
+import { groq } from "./ai.js";
+import { commentaryWorker } from "./commentary.js";
 import { authentication } from "./auth.js";
 import { simulator } from "./simulator.js";
 import { createApp } from "./app.js";
@@ -10,12 +12,15 @@ pool.on("error", (err) =>
 );
 await migrate(pool);
 const demo = simulator(pool);
+const model = groq();
 const { app, server, sockets } = createApp(
   repository(pool),
   authentication(pool),
   demo,
   pool,
+  model,
 );
+const worker = commentaryWorker(pool, model, sockets.publish);
 if (process.argv[1].endsWith(".ts")) {
   const { createServer } = await import("vite");
   const vite = await createServer({
@@ -27,12 +32,13 @@ const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
 server.listen(port, host, () => {
   demo.start();
+  if (process.env.GROQ_API_KEY) worker.run();
   console.log("Krikbuzz listening on http://" + host + ":" + port);
 });
 function shutdown() {
   for (const socket of sockets.clients) socket.terminate();
   server.close(() => {
-    void demo.stop().then(() => pool.end());
+    void Promise.all([demo.stop(), worker.stop()]).then(() => pool.end());
   });
 }
 process.once("SIGINT", shutdown);

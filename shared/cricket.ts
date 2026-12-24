@@ -30,6 +30,8 @@ export const deliverySchema = z.object({
   legal: z.boolean(),
   wicket: z.boolean(),
   scoreAfter: inningsState,
+  commentary: z.string().optional(),
+  source: z.enum(["ai", "fallback"]).optional(),
 });
 export type Delivery = z.infer<typeof deliverySchema>;
 export function runRate(runs: number, legal: number) {

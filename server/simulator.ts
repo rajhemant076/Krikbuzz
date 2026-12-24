@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { descriptions } from "../shared/commentary.js";
 import { generate, initial } from "./cricket.js";
 import { settle } from "./predictions.js";
 import { inningsState, type Delivery } from "../shared/cricket.js";
@@ -25,6 +26,8 @@ export async function advance(db: Pool, random = Math.random) {
       random,
     );
     const s = event.scoreAfter;
+    event.commentary = descriptions(event)[0];
+    event.source = "fallback";
     await tx.query(
       "INSERT INTO balls(match_id,seq,runs,legal,wicket,event) VALUES('demo',$1,$2,$3,$4,$5)",
       [event.seq, event.runs, event.legal, event.wicket, event],
@@ -34,6 +37,9 @@ export async function advance(db: Pool, random = Math.random) {
       [event.seq, s.runs, s.wickets, s.legalBalls, s.innings, s],
     );
     await settle(tx, "demo", event);
+    await tx.query("INSERT INTO commentary(match_id,seq) VALUES('demo',$1)", [
+      event.seq,
+    ]);
     await tx.query("COMMIT");
     return event;
   } catch (error) {
