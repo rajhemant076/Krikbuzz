@@ -1,0 +1,130 @@
+.conversation {
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.conversation h2,
+.conversation form,
+.conversation form button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.conversation h2 svg {
+  color: #087257;
+}
+.room {
+  height: 325px;
+  overflow: auto;
+  margin: 14px 0;
+  overscroll-behavior: contain;
+}
+.room article {
+  padding: 12px 0;
+  border-bottom: 1px solid #e1edeb;
+  line-height: 1.6;
+}
+.room article b {
+  font-size: 13px;
+  color: #087257;
+}
+.room time {
+  font-size: 11px;
+  margin-left: 10px;
+  color: #586e72;
+}
+.room article div {
+  white-space: pre-wrap;
+}
+.questions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 20px 0;
+}
+.questions button {
+  border: 1px solid #b8d4cb;
+  border-radius: 20px;
+  color: #08634f;
+  padding: 10px 13px;
+  font-size: 13px;
+  text-align: left;
+}
+.questions button:hover {
+  background: #effaf6;
+}
+.answer {
+  margin: 16px 0;
+  padding: 16px;
+  background: #ecfaf4;
+  border-radius: 12px;
+  line-height: 1.7;
+}
+.conversation form {
+  margin-top: 14px;
+}
+.conversation input {
+  border: 1px solid #adbfbe;
+  border-radius: 9px;
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+}
+.conversation input:focus-visible {
+  outline: 2px solid #058867;
+}
+.conversation form button,
+.join {
+  padding: 13px 15px;
+  border-radius: 9px;
+  background: #08654f;
+  color: white;
+}
+.join {
+  width: 100%;
+}
+.conversation button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.conversation [role="alert"] {
+  color: #9a3320;
+}
+.privacy {
+  font-size: 12px;
+  margin-top: 10px;
+}
+.play .comment {
+  font-size: 13px;
+  color: #1e4844;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+.comment small {
+  font-weight: 750;
+  font-size: 10px;
+  color: #067050;
+  margin-right: 5px;
+}
+@media (max-width: 650px) {
+  .tabs {
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .conversation {
+    padding: 16px;
+  }
+  .play .comment {
+    font-size: 12px;
+  }
+  .room {
+    height: 235px;
+  }
+  .play .ball-number,
+  .play .total {
+    flex-shrink: 0;
+  }
+}

@@ -1,6 +1,7 @@
 import type { Delivery } from "../shared/cricket";
 import type { Match } from "../shared/contract";
 import "./feed.css";
+import { descriptions } from "../shared/commentary";
 export function matchNote(m: Match) {
   if (m.end && m.target) {
     if (m.runs >= m.target)
@@ -60,6 +61,10 @@ export function Feed({ balls }: { balls: Delivery[] }) {
               <b>{text}</b>
               <p>
                 {b.bowler} to {b.batter}
+              </p>
+              <p className="comment">
+                {b.source === "ai" && <small>AI</small>}
+                {b.commentary ?? descriptions(b)[0]}
               </p>
             </div>
             <div className="total">

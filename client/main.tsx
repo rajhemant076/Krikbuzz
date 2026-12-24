@@ -19,6 +19,8 @@ import { runRate, type Delivery } from "../shared/cricket";
 import { Feed, matchNote } from "./feed";
 import { Account, type Session } from "./Account";
 import { Predictions, type FanProps, type Update } from "./Predictions";
+import { Conversation } from "./Conversation";
+import type { ChatMessage } from "../shared/chat";
 
 function Ball() {
   return (
@@ -192,8 +194,9 @@ function Team({ name }: { name: string }) {
 function Dashboard({
   match: m,
   balls,
+  messages,
   ...fans
-}: { match: Match; balls: Delivery[] } & FanProps) {
+}: { match: Match; balls: Delivery[]; messages: ChatMessage[] } & FanProps) {
   const [view, setView] = useState("Ball by ball");
   const [expanded, setExpanded] = useState(false);
   const waiting = m.status === "waiting";
@@ -241,17 +244,31 @@ function Dashboard({
       <div className="match-grid">
         <section className="panel">
           <div className="tabs">
-            {["Ball by ball", "Scorecard"].map((t) => (
-              <button
-                key={t}
-                aria-pressed={view === t}
-                onClick={() => setView(t)}
-              >
-                {t}
-              </button>
-            ))}
+            {["Ball by ball", "Scorecard", "Fan chat", "Ask the match"].map(
+              (t) => (
+                <button
+                  key={t}
+                  aria-pressed={view === t}
+                  onClick={() => setView(t)}
+                >
+                  {t}
+                </button>
+              ),
+            )}
           </div>
-          {view === "Ball by ball" ? (
+          {view === "Fan chat" || view === "Ask the match" ? (
+            <Conversation
+              key={
+                view +
+                (fans.session?.user.id ?? "guest") +
+                (view === "Fan chat" ? "" : m.gameNo)
+              }
+              chat={view === "Fan chat"}
+              matchId={m.id}
+              messages={messages}
+              {...fans}
+            />
+          ) : view === "Ball by ball" ? (
             balls.length ? (
               <Feed balls={balls} />
             ) : (
@@ -333,6 +350,7 @@ function Dashboard({
   );
 }
 function App() {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [session, setSession] = useState<Session>();
   const [update, setUpdate] = useState<Update>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -351,6 +369,7 @@ function App() {
         setStatus,
         setError,
         setUpdate,
+        setMessages,
       ),
     [attempt],
   );
@@ -402,6 +421,7 @@ function App() {
               </div>
             )}
             <Dashboard
+              messages={messages}
               match={match}
               balls={balls}
               connected={status === "Connected"}

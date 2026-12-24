@@ -16,6 +16,7 @@ const env = {
   PORT: "3199",
   DATABASE_URL: database.href,
   JWT_SECRET: randomUUID(),
+  GROQ_API_KEY: "fixture-only",
 };
 const password = randomUUID();
 let browser, child;
@@ -28,11 +29,15 @@ try {
       ADMIN_PASSWORD: password,
     },
   });
-  child = spawn(process.execPath, ["dist/server/index.js"], {
-    windowsHide: true,
-    env,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  child = spawn(
+    process.execPath,
+    ["--import=./tests/groq-fixture.mjs", "dist/server/index.js"],
+    {
+      windowsHide: true,
+      env,
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
   await Promise.race([
     once(child.stdout, "data"),
     once(child, "exit").then(() => {
@@ -87,6 +92,39 @@ try {
         path: "test-results/leaderboard.png",
         fullPage: true,
       });
+      await page.locator(".comment small").first().waitFor();
+      for (const p of [page, guest])
+        await p.getByRole("button", { name: "Fan chat", exact: true }).click();
+      const message = page.getByRole("textbox", { name: "Message" });
+      await message.fill("Nice game!");
+      await page.getByRole("button", { name: "Send" }).click();
+      await guest.getByText("Nice game!").waitFor();
+      await message.fill("Unsafe fixture");
+      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByText(/keep the conversation respectful/).waitFor();
+      assert.equal(await guest.getByText("Unsafe fixture").count(), 0);
+      await guest.reload();
+      await guest
+        .getByRole("button", { name: "Fan chat", exact: true })
+        .click();
+      await guest.getByText("Nice game!").waitFor();
+      await page
+        .getByRole("button", { name: "Ask the match", exact: true })
+        .click();
+      await page
+        .getByRole("textbox", { name: "Question" })
+        .fill("What is the score?");
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.getByText(/after .* overs/).waitFor();
+      await page.screenshot({ path: "test-results/ask.png", fullPage: true });
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      console.log(
+        "Commentary, two-browser chat, moderation, history and Ask passed",
+      );
       console.log(
         "Shared leaderboard passed",
         pick.actual_runs,

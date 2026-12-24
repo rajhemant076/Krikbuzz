@@ -1,6 +1,7 @@
 import { matchSchema, type Match } from "../shared/contract";
 import { deliverySchema, runRate, type Delivery } from "../shared/cricket";
 import { z } from "zod";
+import { messageSchema, type ChatMessage } from "../shared/chat";
 import type { Update } from "./Predictions";
 import { nextOver } from "../shared/predictions";
 const key = "krikbuzz:demo:v1";
@@ -28,7 +29,9 @@ export function stream(
   status: (value: string) => void,
   failed: (value: string) => void,
   leaderboard: (update?: Update) => void,
+  chat: (messages: ChatMessage[]) => void,
 ) {
+  let messages: ChatMessage[] = [];
   let snapshot = restore();
   if (snapshot) render(snapshot);
   let round = 0,
@@ -128,6 +131,30 @@ export function stream(
         if (id !== round || !snapshot) return;
         try {
           const raw = JSON.parse(data);
+          if (raw.type === "chat" || raw.type === "chat_history") {
+            const incoming = messageSchema
+              .array()
+              .parse(raw.type === "chat" ? [raw.message] : raw.messages);
+            const merged = new Map(
+              [...messages, ...incoming].map((m) => [m.id, m]),
+            );
+            messages = [...merged.values()]
+              .sort(
+                (a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id),
+              )
+              .slice(-40);
+            chat(messages);
+            return;
+          }
+          if (raw.type === "commentary" && typeof raw.commentary === "string") {
+            const balls = snapshot.balls.map((b) =>
+              b.seq === raw.ballSeq
+                ? { ...b, commentary: raw.commentary, source: "ai" as const }
+                : b,
+            );
+            commit({ ...snapshot, balls });
+            return;
+          }
           if (raw.type === "leaderboard" && Array.isArray(raw.rows)) {
             leaderboard(raw);
             return;
