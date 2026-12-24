@@ -33,3 +33,4 @@ jobs:
           curl --retry 12 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
           npm run smoke
           node scripts/browser.mjs
+          node scripts/accessibility.mjs
