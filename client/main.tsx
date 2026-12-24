@@ -16,7 +16,7 @@ import { stream } from "./stream";
 import { overs, type Match } from "../shared/contract";
 import "./style.css";
 import { runRate, type Delivery } from "../shared/cricket";
-import { Feed, matchNote } from "./feed";
+import { Feed, Recent, matchNote } from "./feed";
 import { Account, type Session } from "./Account";
 import { Predictions, type FanProps, type Update } from "./Predictions";
 import { Conversation } from "./Conversation";
@@ -201,7 +201,7 @@ function Dashboard({
   const [expanded, setExpanded] = useState(false);
   const waiting = m.status === "waiting";
   return (
-    <main>
+    <main id="match" tabIndex={-1}>
       <div className="flex items-center justify-between mb-5">
         <h1>Match centre</h1>
         <span className="tag">DEMO · GAME {m.gameNo ?? 1}</span>
@@ -239,11 +239,23 @@ function Dashboard({
             </span>
           </div>
           {!waiting && <div className="match-note">{matchNote(m)}</div>}
+          <Recent balls={balls} />
         </div>
       </section>
+      <nav className="jump" aria-label="Match shortcuts">
+        <a href="#views">Match views</a>
+        <a href="#predict">
+          Predict &amp; leaderboard <ArrowRight size={15} />
+        </a>
+      </nav>
       <div className="match-grid">
-        <section className="panel">
-          <div className="tabs">
+        <section
+          className="panel"
+          id="views"
+          aria-label="Match views"
+          tabIndex={-1}
+        >
+          <div className="tabs" role="group" aria-label="Choose a match view">
             {["Ball by ball", "Scorecard", "Fan chat", "Ask the match"].map(
               (t) => (
                 <button
@@ -303,7 +315,10 @@ function Dashboard({
             </div>
           )}
         </section>
-        <aside className="match-side">
+        <aside
+          className="match-side"
+          aria-label="Predictions and match information"
+        >
           <Predictions
             key={(m.gameNo ?? 1) + ":" + (fans.session?.user.id ?? "guest")}
             match={m}

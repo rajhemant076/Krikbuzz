@@ -172,7 +172,7 @@ export function Predictions({
   const last = picks.find((p) => p !== existing);
   const rows = liveRows ?? personal;
   return (
-    <div className="predictions">
+    <div className="predictions" id="predict" tabIndex={-1}>
       <section className="panel pick">
         <h2>
           <Target size={19} />
@@ -225,13 +225,18 @@ export function Predictions({
         ) : rows.length === 0 ? (
           <p className="rules">No picks yet. Be the first to play.</p>
         ) : (
-          <div className="rank-list">
+          <div
+            className="rank-list"
+            role="region"
+            aria-label="Standings"
+            tabIndex={0}
+          >
             <table aria-label="Live leaderboard">
               <thead>
                 <tr>
-                  <th>Rank</th>
-                  <th>Fan</th>
-                  <th>Pts</th>
+                  <th scope="col">Rank</th>
+                  <th scope="col">Fan</th>
+                  <th scope="col">Pts</th>
                 </tr>
               </thead>
               <tbody>

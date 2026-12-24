@@ -1,3 +1,79 @@
+.recent,
+.recent ol,
+.feed-tools,
+.feed-tools button,
+.jump a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recent {
+  margin-top: 20px;
+  font-weight: 650;
+  font-size: 13px;
+}
+.recent ol {
+  flex-wrap: wrap;
+}
+.recent .outcome {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #ffffff60;
+}
+.recent > span {
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.feed-tools {
+  padding: 5px 22px;
+  background: #f5faf8;
+  justify-content: space-between;
+}
+.feed-tools h2 {
+  font-size: 14px;
+}
+.feed-tools button,
+.jump a {
+  color: #09634d;
+  font-size: 13px;
+  min-height: 44px;
+  font-weight: 650;
+}
+.paused {
+  padding: 10px 16px;
+  margin: 0;
+  background: #fff4d9;
+  color: #724312;
+}
+.jump {
+  display: none;
+}
+@media (max-width: 767px) {
+  .jump {
+    display: flex;
+    justify-content: space-between;
+  }
+  .jump + .match-grid {
+    margin-top: 0;
+  }
+  .recent,
+  .recent ol {
+    gap: 5px;
+  }
+  .recent .outcome {
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+  }
+  .feed-tools {
+    padding: 2px 12px;
+  }
+  .feed-tools button,
+  .jump a {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
 .play {
   display: flex;
   align-items: center;

@@ -112,12 +112,6 @@
   .match-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .match-side {
-    display: contents;
-  }
-  .predictions {
-    grid-row: 1;
-  }
   .pick,
   .board {
     padding: 16px;
