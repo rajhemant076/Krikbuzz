@@ -21,7 +21,7 @@ jobs:
         if: github.event_name == 'push'
         run: sleep 90
       - name: Measure 50 clients for 100 balls and reconnect 10
-        run: npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
+        run: npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
       - name: Recalculate sequence and latency checks from raw samples
         if: always() && hashFiles('test-results/report.json') != ''
         run: node scripts/check-evidence.mjs

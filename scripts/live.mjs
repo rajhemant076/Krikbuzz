@@ -9,6 +9,7 @@ const { values: opts } = parseArgs({
     clients: { type: "string", default: "50" },
     balls: { type: "string", default: "100" },
     revision: { type: "string", default: "unspecified" },
+    dual: { type: "boolean", default:false },
   },
 });
 const base = new URL(opts.url);
@@ -22,6 +23,7 @@ assert.ok(
     length > 0,
 );
 const started = new Date().toISOString();
+const recaps=new Map();
 const failures = [],
   probes = [],
   samples = [],
@@ -78,6 +80,8 @@ function open(c) {
   const ws = (c.ws = new WebSocket(url, { handshakeTimeout: 30000 }));
   c.ready = false;
   ws.on("upgrade", (res) => {
+    c.hub=res.headers["x-hub-id"];
+    if(opts.dual && (!c.hub || res.headers["x-fanout"]!=="redis")) failures.push("Hub not connected to Redis");
     c.boundary = Number(res.headers["x-replay-through"]);
     if (!Number.isSafeInteger(c.boundary) || c.boundary < resume)
       failures.push("Invalid replay boundary");
@@ -106,6 +110,13 @@ function open(c) {
     if (c.ws !== ws) return;
     try {
       const b = JSON.parse(frame.toString());
+      if(opts.dual && b.type==="innings_summary" && b.source==="ai" && b.through>baseline && b.through<=end){
+        assert.equal(new Set(b.highlights).size,3);
+        const entry=recaps.get(b.through)??{text:JSON.stringify(b),clients:new Set()};
+        assert.equal(entry.text,JSON.stringify(b));
+        entry.clients.add(c.id);
+        recaps.set(b.through,entry);
+      }
       if (b.type !== "ball") return;
       assert.equal(
         b.seq,
@@ -152,6 +163,8 @@ try {
     90000,
   );
   warming = false;
+  const hubs=Object.values(Object.groupBy(clients,c=>c.hub)).map(group=>group.length);
+  if(opts.dual)assert.equal(hubs.length,2,"Expected clients on two distinct Redis hubs");
   baseline = Math.max(...clients.map((c) => c.seq));
   end = baseline + length;
   console.log(
@@ -226,6 +239,8 @@ try {
     origin: base.origin,
     revision: opts.revision,
     clients: n,
+    hubs,
+    sharedAiRecaps:[...recaps.values()].filter(e=>e.clients.size===n).length,
     setupErrors,
     baseline,
     steadyBalls: length,
@@ -256,6 +271,7 @@ try {
     0,
     "Cannot certify every live pair below 1s",
   );
+  if(opts.dual)assert.ok(report.sharedAiRecaps>0,"No common AI recap with three highlights");
 } finally {
   clients.forEach(close);
   await mkdir("test-results", { recursive: true });
