@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const prefix = process.argv[2] ?? "docs/evidence/phase6";
+const read = (suffix) => JSON.parse(readFileSync(prefix + suffix, "utf8"));
+const report = read(".json");
+const raw = read("-raw.json");
+assert.equal(report.started, raw.started);
+assert.deepEqual(raw.failures, []);
+assert.deepEqual(report.setupErrors, raw.setupErrors);
+assert.equal(report.clients, 50);
+assert.equal(report.steadyBalls, 100);
+assert.equal(report.steadyPairs, 5000);
+assert.equal(raw.probes.length, 14);
+const low = Math.max(...raw.probes.map((p) => p.stamp - p.end - 1));
+const high = Math.min(...raw.probes.map((p) => p.stamp - p.start + 1));
+assert.ok(low <= high);
+assert.deepEqual(report.clockOffsetBoundsMs, [low, high]);
+const times = [];
+const created = new Map();
+const replays = new Map(raw.recoveries.map((r) => [r.id, r]));
+assert.equal(replays.size, 10);
+assert.equal(report.reconnects, 10);
+let replayed = 0;
+let slowest = 0;
+for (let id = 1; id <= 50; id++) {
+  const range = raw.samples.filter(
+    (s) => s.id === id && s.seq > report.baseline && s.seq <= report.finish,
+  );
+  assert.equal(range.length, report.finish - report.baseline);
+  const r = replays.get(id);
+  if (r) {
+    assert.ok(r.since >= report.baseline + 100);
+    assert.ok(r.through >= r.since + 5);
+    assert.ok(report.finish >= r.through + 10);
+    const duration =
+      range[r.through - report.baseline - 1].received - r.started;
+    assert.equal(duration, r.durationMs);
+    slowest = Math.max(slowest, duration);
+  }
+  for (const [i, s] of range.entries()) {
+    assert.equal(s.seq, report.baseline + i + 1);
+    if (!created.has(s.seq)) created.set(s.seq, s.created);
+    assert.equal(s.created, created.get(s.seq));
+    assert.equal(s.replay, !!r && s.seq > r.since && s.seq <= r.through);
+    if (s.replay) replayed++;
+    else times.push(s.received - s.created + high);
+  }
+}
+times.sort((a, b) => a - b);
+assert.equal(report.replayed, replayed);
+assert.equal(report.worstReplayMs, slowest);
+assert.equal(report.livePairs, times.length);
+assert.equal(report.sequenceErrors, 0);
+assert.equal(report.lateOrUncertain, 0);
+assert.ok(times[0] >= 0 && times.at(-1) < 1000);
+const p = (q) => times[Math.ceil(times.length * q) - 1];
+assert.deepEqual(report.latencyUpperMs, {
+  p50: p(0.5),
+  p95: p(0.95),
+  p99: p(0.99),
+  max: p(1),
+});
+console.log(
+  "Verified",
+  times.length,
+  "live receipts and",
+  replayed,
+  "replayed deliveries from",
+  report.revision,
+);
