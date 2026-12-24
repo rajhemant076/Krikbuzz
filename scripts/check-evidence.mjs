@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const prefix = process.argv[2] ?? "docs/evidence/phase6";
-const read = (suffix) => JSON.parse(readFileSync(prefix + suffix, "utf8"));
-const report = read(".json");
-const raw = read("-raw.json");
+const prefix = process.argv[2];
+const read = (path) => JSON.parse(readFileSync(path, "utf8"));
+const report = read(prefix ? prefix + ".json" : "test-results/report.json");
+const raw = read(
+  prefix ? prefix + "-raw.json" : "test-results/measurements.json",
+);
 assert.equal(report.started, raw.started);
 assert.deepEqual(raw.failures, []);
 assert.deepEqual(report.setupErrors, raw.setupErrors);
@@ -52,8 +54,9 @@ assert.equal(report.replayed, replayed);
 assert.equal(report.worstReplayMs, slowest);
 assert.equal(report.livePairs, times.length);
 assert.equal(report.sequenceErrors, 0);
-assert.equal(report.lateOrUncertain, 0);
-assert.ok(times[0] >= 0 && times.at(-1) < 1000);
+const late = times.filter((ms) => ms >= 1000).length;
+assert.equal(report.lateOrUncertain, late);
+assert.ok(times[0] >= 0);
 const p = (q) => times[Math.ceil(times.length * q) - 1];
 assert.deepEqual(report.latencyUpperMs, {
   p50: p(0.5),
@@ -69,3 +72,4 @@ console.log(
   "replayed deliveries from",
   report.revision,
 );
+assert.equal(late, 0, "Live receipts at or above the 1,000 ms bound");
