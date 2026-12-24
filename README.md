@@ -38,7 +38,7 @@ pg_ctl -D .local/db stop
 
 ## Accounts and access
 
-Viewing the match is public. Choose Sign in → Create account to register a fan. Enter a name, email and an 8–128 character password. The browser holds the one-hour token in memory. Refreshing or signing out clears it locally. The API checks the current database role on every protected request. Signup and login share a local 30-attempt per minute IP limit. Configure trusted proxy handling for your host before accepting large shared-proxy traffic.
+Viewing the match is public. Choose Sign in → Create account to register a fan. Enter a name, email and an 8–128 character password. The browser holds the one-hour token in memory. Refreshing or signing out clears it locally. The API checks the current database role on every protected request. Signup and login share a local 30-attempt per minute IP limit. On Render the app trusts one proxy hop for this limit. Elsewhere it uses the socket address.
 
 To provision an admin, supply ADMIN_EMAIL and ADMIN_PASSWORD through private environment variables, optionally ADMIN_NAME, and run `npm run seed:admin` in a development checkout or `node dist/server/seed-admin.js` inside the built container with runtime secrets injected. Clear provisioning credentials afterwards. The command creates a new user and refuses existing emails. No default admin credentials are shipped. Sign in and open the account menu to start or resume the demo.
 

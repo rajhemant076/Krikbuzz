@@ -1,4 +1,4 @@
-import { it, expect, describe } from "vitest";
+import { it, expect, describe, vi } from "vitest";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import SwaggerParser from "@apidevtools/swagger-parser";
@@ -17,6 +17,21 @@ const store = {
 };
 const { app } = createApp(store);
 describe("API agreement", () => {
+  it("trusts only the nearest forwarded address on Render", async () => {
+    try {
+      for (const render of ["true", undefined]) {
+        vi.stubEnv("RENDER", render);
+        const { app } = createApp(store);
+        app.get("/ip", (req, res) => res.json(req.ips));
+        await request(app)
+          .get("/ip")
+          .set("X-Forwarded-For", "192.0.2.9, 203.0.113.1")
+          .expect(200, render ? ["203.0.113.1"] : []);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("validates the OpenAPI document and exact endpoints", async () => {
     const api = await SwaggerParser.validate("docs/openapi.json");
     expect(
