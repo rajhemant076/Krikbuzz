@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Krikbuzz Live",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "x-phase is the planned release phase. WebSocket upgrade is described as HTTP GET."
   },
   "paths": {
@@ -225,6 +225,75 @@
               }
             }
           }
+        },
+        "x-chat-message": {
+          "type": "object",
+          "required": [
+            "type",
+            "message"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "chat"
+              ]
+            },
+            "message": {
+              "$ref": "#/components/schemas/ChatMessage"
+            }
+          }
+        },
+        "x-chat-history": {
+          "type": "object",
+          "required": [
+            "type",
+            "messages"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "chat_history"
+              ]
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ChatMessage"
+              },
+              "maxItems": 40
+            }
+          }
+        },
+        "x-commentary-message": {
+          "type": "object",
+          "required": [
+            "type",
+            "ballSeq",
+            "commentary",
+            "source"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "commentary"
+              ]
+            },
+            "ballSeq": {
+              "type": "integer"
+            },
+            "commentary": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "ai"
+              ]
+            }
+          }
         }
       }
     },
@@ -342,16 +411,40 @@
         "x-phase": 5,
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Approved message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "$ref": "#/components/schemas/ChatMessage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "404": {
+            "description": "Unknown match"
           },
           "422": {
             "description": "Abuse blocked"
           },
           "429": {
             "description": "Exceeded five messages per ten seconds"
+          },
+          "503": {
+            "description": "Moderation unavailable. Nothing was posted."
           }
         },
         "parameters": [
@@ -401,10 +494,27 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Answer-Seq": {
+                "description": "Last delivery considered for this answer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
             }
+          },
+          "400": {
+            "description": "Invalid input"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "404": {
+            "description": "Unknown match"
+          },
+          "429": {
+            "description": "Question limit reached"
           }
         },
         "parameters": [
@@ -748,6 +858,16 @@
           },
           "scoreAfter": {
             "$ref": "#/components/schemas/ScoreAfter"
+          },
+          "commentary": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "fallback",
+              "ai"
+            ]
           }
         }
       },
@@ -784,7 +904,8 @@
         ],
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 400
           }
         }
       },
@@ -795,7 +916,8 @@
         ],
         "properties": {
           "question": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 280
           }
         }
       },
@@ -937,6 +1059,30 @@
             "items": {
               "$ref": "#/components/schemas/SavedPrediction"
             }
+          }
+        }
+      },
+      "ChatMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "text",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

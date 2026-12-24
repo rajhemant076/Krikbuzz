@@ -2,7 +2,7 @@
 
 [Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
 
-Phase 4 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
+Phase 5 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
 
 [Roadmap](PROJECT-PLAN.md) · [OpenAPI](docs/openapi.json) · [Examples](tests/fixtures.json) · [Contract tests](tests/contract.test.ts)
 
@@ -65,7 +65,7 @@ node scripts/browser.mjs
 
 Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results.
 
-| Endpoint | Phase 4 |
+| Endpoint | Phase 5 |
 |---|---|
 | GET /api/health | Exact liveness response `{"status":"ok"}` |
 | GET /api/matches | Array with demo and current snapshot |
@@ -76,10 +76,23 @@ Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database t
 | POST /api/matches/demo/simulate | Send Authorization: Bearer <token> as admin. Repeated calls preserve the current game. |
 | POST /api/matches/demo/predictions | Fan bearer token and JSON such as `{"innings":1,"over":2,"bucket":"6-10"}`. |
 | GET /api/matches/demo/leaderboard | Public game ranks. A bearer token adds only your own pick history to your row. |
+| POST /api/matches/demo/chat | Bearer token and `{"text":"What a finish!"}`. Approved messages persist. |
+| POST /api/matches/demo/ask | Bearer token and `{"question":"Who is the top scorer?"}`. Returns `{"answer":"..."}`. |
 
 For a different deployment use `npm run smoke -- https://your-host.example`. The smoke test checks health, demo, history and the WebSocket handshake. It does not certify one-second delivery or load capacity.
 
-OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Chat and Ask are planned. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+
+## Fan chat and AI
+
+Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL defaults to openai/gpt-oss-20b. Keep credentials out of the browser, Git and test fixtures. The API sends only message text, the question or anonymized delivery facts and clauses to Groq. Approved chat is public. Never include secrets in a chat or question.
+
+- Fan chat accepts 1–400 characters. A per-user rolling window allows five valid attempts across tabs in ten seconds. Excess requests return 429. Explicit abuse or a blocking model verdict returns 422. Missing, invalid or timed-out moderation returns 503 and nothing is published. Approved messages are sent only to the room for that match. Reconnects receive up to 40 recent messages. Clients merge by message ID.
+- Ask accepts up to 280 characters and 15 questions per account per minute. The server recognizes a bounded set of questions and uses the model for intent classification. Names, numbers and ties come from saved deliveries through X-Answer-Seq. The model never writes SQL or provides the final statistics. Top scorers and boundary counts default to this game. Scores, wickets, run rate, over totals and the last ball default to this innings. Unsupported questions receive a refusal. Common questions can still be answered without a provider.
+- Each new delivery carries a factual fallback line. A database job is inserted in the ball transaction. The worker runs after commit and validates commentary against the ball outcome. Cached choices reuse only anonymized templates, with names inserted for each delivery. A single line is shown per ball. Only model-backed lines carry the AI badge. The worker makes up to three attempts. Outages leave the fallback visible. History includes the latest line.
+- WebSocket frames of type chat, chat_history, commentary and leaderboard never advance the ball cursor. The commentary frame uses ballSeq to identify the line to replace.
+
+The two-browser test in scripts/accounts.mjs uses an isolated database and a test-only Groq response fixture. Production starts without this fixture. Run the integration tests with TEST_DATABASE_URL and check live model behavior separately after deploying.
 
 ## Predictions and leaderboard
 
