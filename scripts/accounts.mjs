@@ -63,6 +63,15 @@ try {
       .fill(action === "admin" ? "admin@example.test" : "asha@example.test");
     await dialog.getByLabel("Password").fill(password);
     await button(action === "register" ? "Create account" : "Sign in").click();
+    // A session change remounts the prediction form. Wait for that render
+    // before interacting with a bucket or checking account privileges.
+    await dialog.waitFor({ state: "hidden" });
+    const account = page.getByRole("button", {
+      name: action === "admin" ? "Match admin" : "Asha",
+      exact: true,
+    });
+    await account.waitFor();
+    console.log("Authenticated", action);
     if (action === "register") {
       const guest = await browser.newPage({
         viewport: { width: 1280, height: 960 },
@@ -70,8 +79,17 @@ try {
       await guest.goto("http://127.0.0.1:3199");
       await guest.getByText("Connected", { exact: true }).waitFor();
       const board = guest.getByRole("table", { name: "Live leaderboard" });
+      await page.getByText("Connected", { exact: true }).waitFor();
+      await page.locator(".play").first().waitFor();
+      await page.getByRole("link", { name: "Predict & leaderboard" }).click();
       await page.getByRole("button", { name: "6-10", exact: true }).click();
-      await page.getByRole("button", { name: "Lock prediction" }).click();
+      const [accepted] = await Promise.all([
+        page.waitForResponse((response) =>
+          response.url().endsWith("/demo/predictions"),
+        ),
+        page.getByRole("button", { name: "Lock prediction" }).click(),
+      ]);
+      assert.ok(accepted.ok(), "Prediction rejected: " + accepted.status());
       await page.getByText(/Pick saved/).waitFor();
       await board.getByText("Asha").waitFor();
       assert.equal(await guest.locator(".receipt").count(), 0);
@@ -134,12 +152,7 @@ try {
       );
       await guest.close();
     }
-    await page
-      .getByRole("button", {
-        name: action === "admin" ? "Match admin" : "Asha",
-        exact: true,
-      })
-      .click();
+    await account.click();
     if (action === "admin") {
       await button("Start or resume demo").click();
       await page.getByText("Simulator running.").waitFor();
@@ -148,6 +161,15 @@ try {
     await dialog.waitFor({ state: "hidden" });
     console.log(action, "passed");
   }
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS && error instanceof Error) {
+    const location = error.stack?.match(/accounts\.mjs:(\d+)/)?.[1];
+    const message = error.message.split("\n")[0].replaceAll("%", "%25");
+    console.error(
+      `::error file=scripts/accounts.mjs,line=${location ?? 1}::${message}`,
+    );
+  }
+  throw error;
 } finally {
   await browser?.close();
   if (child && child.exitCode === null) {
