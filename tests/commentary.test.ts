@@ -4,6 +4,15 @@ import { generate, initial } from "../server/cricket.js";
 import { advance } from "../server/simulator.js";
 import { isolatedDatabase } from "./database.js";
 import { repository } from "../server/db.js";
+it("fills the model's compositional templates with recorded scores only", async () => {
+  const b = generate(initial(), 5, 1, () => 0.9);
+  const tell = narrator(async () => ({
+    lines: ["{bowler} to {batter} — {batter} scores four. It's {score}."],
+  }));
+  expect(await tell(b)).toBe(
+    b.bowler + " to " + b.batter + " — " + b.batter + " scores four. It's 4/0.",
+  );
+});
 it("rejects imaginary detail and reuses only validated clauses with fresh names", async () => {
   const ball = generate(initial(), 5, 1, () => 0.9);
   await expect(

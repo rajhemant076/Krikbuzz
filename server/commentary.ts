@@ -20,27 +20,45 @@ export function narrator(model: Model) {
     if (!lines) {
       const result = await model(
         "commentary",
-        'Compose short cricket commentary for this delivery in two or three variations. Use the exact clauses provided, in your preferred order. Preserve placeholders and punctuation. Return {"lines":["...","..."]}.',
+        'Write two or three punchy one-line cricket commentary variations using only the supplied facts. Compose each with one supplied opening (optional), one exact delivery clause, and one optional closing. Separate parts with one space. Preserve placeholders and punctuation. Vary the combinations. Return {"lines":["...","..."]}.',
         {
           runs: b.runs,
           batRuns: b.batRuns,
           extra: b.extra,
           wicket: b.wicket,
           clauses: choices,
+          openings,
+          closings,
         },
       );
       const parsed = z
         .object({ lines: z.array(z.string()).min(1).max(3) })
         .parse(result);
-      lines = parsed.lines.filter((line) => choices.includes(line));
+      lines = parsed.lines.filter((line) =>
+        openings.some((start) =>
+          choices.some((clause) =>
+            closings.some(
+              (end) => [start, clause, end].filter(Boolean).join(" ") === line,
+            ),
+          ),
+        ),
+      );
       if (!lines.length) throw Error("Ungrounded commentary");
       cache.set(key, lines);
     }
     return lines[b.seq % lines.length]
+      .replaceAll("{score}", b.scoreAfter.runs + "/" + b.scoreAfter.wickets)
       .replaceAll("{batter}", b.batter)
       .replaceAll("{bowler}", b.bowler);
   };
 }
+const openings = ["", "{bowler} to {batter} —", "From {bowler} —"];
+const closings = [
+  "",
+  "That makes it {score}.",
+  "The score is {score}.",
+  "It's {score}.",
+];
 export function commentaryWorker(
   db: Pool,
   model: Model,

@@ -65,7 +65,27 @@ export async function answer(
     .then((value) => schema.parse(value).intent)
     .catch(() => undefined);
   // The model may select only a supported statistic. It supplies no names, SQL, counts or scopes.
-  if (inferred === "unknown" && !expected) return refusal;
+  if (inferred === "unknown") return refusal;
+  if (
+    /\b(salary|age|venue|stadium|captain|umpire|toss|attendance|date|time|year|country|records?|favourite|fantasy|career|birthday|temperature|points|football|soccer|goals?|dls|tomorrow|won|retired|previous match|other match|expected|projected|forecast)\b/.test(
+      q,
+    )
+  )
+    return refusal;
+  if (
+    /\b(who|which)\b/.test(q) &&
+    expected &&
+    expected !== "top" &&
+    expected !== "last"
+  )
+    return refusal;
+  if (
+    inferred &&
+    expected &&
+    inferred !== expected &&
+    !(expected === "over" && inferred === "score")
+  )
+    return refusal;
   if (
     /\b(how many runs (did|has|by)|how many wickets (did|has|by)|against|versus|yesterday|innings break|test match|ipl|world cup|player of|boundary length|fastest|slowest|opener|lowest|best bowler|bowling figures|maiden|hat.trick|highest partnership)\b/.test(
       q,

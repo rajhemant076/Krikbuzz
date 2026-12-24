@@ -47,6 +47,9 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         "What is the target?",
         "How many runs in over 6?",
         "Did the top scorer hit 150?",
+        "What is the football score?",
+        "What is the age of the top scorer?",
+        "Who took wickets?",
       ])
         expect(await answer(db, m, q, invented)).toBe(refusal);
     }),
