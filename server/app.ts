@@ -1,4 +1,6 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
+import { answer } from "./ask.js";
 import { createServer } from "node:http";
 import { liveHub } from "./live.js";
 import { cursor, bodies } from "../shared/contract.js";
@@ -30,6 +32,35 @@ export function createApp(
   );
   if (db && auth) {
     app.post(
+      "/api/matches/:id/ask",
+      auth.requireRole(),
+      rateLimit({
+        windowMs: 60000,
+        limit: 15,
+        keyGenerator: (_req, res) => res.locals.user.id,
+        message: { error: "Too many questions. Please wait." },
+      }),
+      express.json({ limit: "4kb" }),
+      async (req, res) => {
+        const input = bodies.ask.safeParse(req.body);
+        if (!input.success) {
+          res
+            .status(400)
+            .json({ error: "Ask a question of 1–280 characters." });
+          return;
+        }
+        const m = (await store.matches()).find((m) => m.id === req.params.id);
+        if (!m) {
+          res.status(404).json({ error: "Unknown match" });
+          return;
+        }
+        res
+          .set("X-Answer-Seq", String(m.lastSeq))
+          .set("Cache-Control", "no-store")
+          .json({ answer: await answer(db, m, input.data.question, model) });
+      },
+    );
+    app.post(
       "/api/matches/:id/chat",
       auth.requireRole(),
       express.json({ limit: "4kb" }),
@@ -56,11 +87,9 @@ export function createApp(
         const { text } = input.data;
         const decision = await moderate(model, text).catch(() => null);
         if (decision === null) {
-          res
-            .status(503)
-            .json({
-              error: "Moderation unavailable. Your message was not posted.",
-            });
+          res.status(503).json({
+            error: "Moderation unavailable. Your message was not posted.",
+          });
           return;
         }
         if (decision === "block") {
