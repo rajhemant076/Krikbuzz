@@ -7,6 +7,7 @@ export const messageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof messageSchema>;
 export type SideEvent =
+  | import("./recap.js").Recap
   | { type: "chat"; message: ChatMessage }
   | { type: "chat_history"; messages: ChatMessage[] }
   | { type: "commentary"; ballSeq: number; commentary: string; source: "ai" };

@@ -1,6 +1,7 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { answer } from "./ask.js";
+import { recentRecaps } from "./recap.js";
 import { createServer } from "node:http";
 import { liveHub } from "./live.js";
 import { cursor, bodies } from "../shared/contract.js";
@@ -30,6 +31,7 @@ export function createApp(
     demo,
     db ? (id) => rankings(db, id) : undefined,
     db ? (id) => recentChat(db, id) : undefined,
+    db ? (id) => recentRecaps(db, id) : undefined,
   );
   if (db && auth) {
     app.post(

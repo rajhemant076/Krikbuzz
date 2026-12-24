@@ -72,6 +72,7 @@ export function liveHub(
   demo?: Pick<ReturnType<typeof simulator>, "subscribe">,
   readBoard?: (id: string) => Promise<Ranking[]>,
   readChat?: (id: string) => Promise<ChatMessage[]>,
+  readRecaps?: (id: string) => Promise<import("../shared/recap.js").Recap[]>,
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const peers = new Map<WebSocket, Peer>();
@@ -162,6 +163,14 @@ export function liveHub(
           p.alive = true;
         });
         p.advance(match.lastSeq);
+        if (readRecaps)
+          void readRecaps(id)
+            .then((recaps) => {
+              for (const recap of recaps)
+                if (ws.readyState === WebSocket.OPEN)
+                  ws.send(JSON.stringify(recap));
+            })
+            .catch(() => console.warn("Summary history unavailable"));
         if (readChat)
           void readChat(id)
             .then((messages) => {

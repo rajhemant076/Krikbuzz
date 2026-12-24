@@ -1,5 +1,5 @@
 import { z } from "zod";
-export type Task = "moderate" | "ask" | "commentary";
+export type Task = "moderate" | "ask" | "commentary" | "summary";
 export type Model = (
   task: Task,
   instructions: string,
@@ -7,8 +7,8 @@ export type Model = (
 ) => Promise<unknown>;
 
 export function groq(key = process.env.GROQ_API_KEY): Model {
-  const active = { moderate: 0, ask: 0, commentary: 0 };
-  const capacity = { moderate: 6, ask: 4, commentary: 2 };
+  const active = { moderate: 0, ask: 0, commentary: 0, summary: 0 };
+  const capacity = { moderate: 6, ask: 4, commentary: 2, summary: 1 };
   let retryAfter = 0;
   return async (task, instructions, data) => {
     if (!key || Date.now() < retryAfter || active[task] >= capacity[task])

@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { deliverySchema } from "../shared/cricket.js";
 import { messageSchema } from "../shared/chat.js";
+import { recapSchema } from "../shared/recap.js";
 
 const envelope = z.object({
   origin: z.string(),
   match: z.string(),
   event: z.discriminatedUnion("type", [
     deliverySchema,
+    recapSchema,
     z.object({ type: z.literal("refresh"), gameNo: z.int().positive() }),
     z.object({ type: z.literal("chat"), message: messageSchema }),
     z.object({

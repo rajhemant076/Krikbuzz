@@ -37,6 +37,11 @@ export async function advance(db: Pool, random = Math.random) {
       [event.seq, s.runs, s.wickets, s.legalBalls, s.innings, s],
     );
     await settle(tx, "demo", event);
+    if (s.end)
+      await tx.query(
+        "INSERT INTO innings_recaps(match_id,game_no,innings,seq) VALUES('demo',$1,$2,$3)",
+        [event.gameNo, event.innings, event.seq],
+      );
     await tx.query("INSERT INTO commentary(match_id,seq) VALUES('demo',$1)", [
       event.seq,
     ]);
