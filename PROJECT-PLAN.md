@@ -167,6 +167,8 @@ Estimates are focused solo developer days, assuming familiarity with TypeScript 
 
 ### Phase 6 · M7 and mandatory release · 4–5 days
 
+[Release evidence and walkthrough](docs/phase6.md) · Hosted benchmark passed on `81b46e0`. The two Windows attempts exposed intermittent delays. Manual screen-reader listening remains open.
+
 **Goal** Turn the working features into a defensible submission.
 
 1. Finish loading, empty, error, retry, offline and locked states. Check narrow phones, desktop, touch targets, contrast, visible focus, labels and keyboard order. Announce concise score changes politely, avoid reading the entire feed, and preserve scroll while reading history.
@@ -218,10 +220,10 @@ Implement a Node ws runner and expose it as `npm run test:live -- --url https://
 ## Walkthrough answers
 
 **How does a reconnecting fan get missed balls?**  
-“The phone saves the last sequence it actually applied. If that was 120, it reconnects with since=120. The server starts buffering first, reads the stored head, say 125, and sends 121–125 in order. If 126 arrives during replay it waits in the buffer. The sender removes overlaps, fills gaps from storage and continues live. The cursor survives a demo restart.”
+“The phone saves the last sequence it actually applied. If that was 120, it reconnects with since=120. The server reads the stored head, say 125, and sends 121–125 in order. If 126 arrives during replay, the server raises the target to 126. A single reader fills gaps from storage before direct delivery resumes. A shared head check catches missed notifications. The cursor survives a demo restart.”
 
 **How do you stop AI from inventing stats?**  
-“The model identifies the question. My code computes the answer. For top scorer I fix a game, innings and sequence, sum batter runs without extras, handle ties and render the result directly. The model cannot supply a score or run arbitrary SQL. If the stored facts do not support the question, the API says so. I can show the evidence and a refusal test.”
+“The server identifies the question with model assistance. My code computes the answer. For top scorer I fix the game and sequence, sum batter runs without extras, handle ties and render the result directly. The model cannot supply a score or run arbitrary SQL. If the stored facts do not support the question, the API says so. I can show the evidence and a refusal test.”
 
 **What breaks first at 100,000 fans?**  
 “I would measure socket memory, file descriptors, event-loop delay, outbound queues and bandwidth first. At 100,000 fans a 500-byte ball means 50 MB in one burst, about 400 Mb/s to deliver within a second before overhead. Ten room-wide chat messages per second mean a million outbound deliveries per second. Chat fan-out or a reconnect storm may dominate the ball stream. I would pre-serialize once, bound queues, spread connections across hubs, control chat fan-out, jitter retries and share recent replay data. A hot match row can also queue prediction writes at the cutoff, so I would profile lock waits and move to per-over coordination if needed. Redis distributes notifications. Each hub still has to send to every local fan. The 50-client report is the evidence I have, and 100,000 needs its own staged load test.”

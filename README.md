@@ -2,7 +2,11 @@
 
 [Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
 
-Phase 5 serves the React match centre, Express API and WebSocket on the same port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, the current score, the simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
+The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
+
+[Phase 6 walkthrough and architecture](docs/phase6.md)
+
+On a phone, follow the latest six deliveries from left to right on the scoreboard. The feed below shows the newest ball first. Choose **Pause feed** to hold the current deliveries while the score continues. **Resume feed** jumps to the latest window. Use **Predict & leaderboard** to skip the feed. Keyboard users can press Tab then Enter to skip the header. Match info includes a control for screen-reader score announcements.
 
 [Roadmap](PROJECT-PLAN.md) · [OpenAPI](docs/openapi.json) · [Examples](tests/fixtures.json) · [Contract tests](tests/contract.test.ts)
 
@@ -61,11 +65,12 @@ npm run smoke
 npx playwright install chromium
 node scripts/accounts.mjs
 node scripts/browser.mjs
+node scripts/accessibility.mjs
 ~~~
 
 Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results.
 
-| Endpoint | Phase 5 |
+| Endpoint | Behavior |
 |---|---|
 | GET /api/health | Exact liveness response `{"status":"ok"}` |
 | GET /api/matches | Array with demo and current snapshot |
@@ -81,7 +86,7 @@ Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database t
 
 For a different deployment use `npm run smoke -- https://your-host.example`. The smoke test checks health, demo, history and the WebSocket handshake. It does not certify one-second delivery or load capacity.
 
-OpenAPI uses {id} for the same path parameter as Express :id. The x-phase marker distinguishes future operations. Unimplemented HTTP endpoints return 404. Test fixtures are synthetic and never seed live scores.
+OpenAPI uses {id} for the same path parameter as Express :id. Test fixtures are synthetic and never seed live scores.
 
 ## Fan chat and AI
 
@@ -112,16 +117,18 @@ The server sends an X-Replay-Through upgrade header with the committed head at h
 
 ## Repeat the public test
 
+The [Phase 6 hosted run](https://github.com/rajhemant076/Krikbuzz/actions/runs/51640655309) passed with 50 clients, 5,700 live receipts, a 308 ms maximum and 50 replayed balls. Two Windows runs missed the live target or timed out. See [all three measurements and limitations](docs/phase6.md#public-benchmark). Run `node scripts/check-evidence.mjs` after a complete run to recompute the results offline.
+
 ### Public results · 23 December 2026
 
 Both runs used [the deployed build](https://github.com/rajhemant076/Krikbuzz/commit/bc9e69f07d4b34af86d19a566846f6db35275f14) in Singapore. The runners overlapped. Each opened its own 50 secure sockets to the public Render domain, checked 5,000 live pairs in steady state, and measured a further 700 live pairs during recovery and follow-up. Each recovered all 50 missed deliveries from 10 reconnecting clients. No sequence errors, late or uncertain live measurements were observed in either completed run.
 
 | Runner | Steady sequences | p50 | p95 | p99 | Max live | Slowest reconnect through replay |
 |---|---|---:|---:|---:|---:|---:|
-| [Windows client](evidence/phase3.json) | 268–367 | 163 ms | 283 ms | 299 ms | 305 ms | 896 ms |
+| [Windows client](docs/evidence/phase3.json) | 268–367 | 163 ms | 283 ms | 299 ms | 305 ms | 896 ms |
 | [GitHub Actions](https://github.com/rajhemant076/Krikbuzz/actions/runs/51272325421) | 267–366 | 197 ms | 204 ms | 230 ms | 400 ms | 1,029 ms |
 
-The live columns include clock uncertainty. The last column includes opening a fresh TLS connection and replaying the whole backlog, outside the live threshold. Two preliminary Windows attempts failed during connection setup. The final Windows run used a staged start with limited setup retries enabled, and required none. No retries are allowed during measured live traffic. [Raw Windows timing samples](evidence/phase3-raw.json) include warm-up events. Filter to sequences 268 through 382 inclusive and exclude replay events for the live percentiles. The independent workflow retained its own measurements as a run artifact.
+The live columns include clock uncertainty. The last column includes opening a fresh TLS connection and replaying the whole backlog, outside the live threshold. Two preliminary Windows attempts failed during connection setup. The final Windows run used a staged start with limited setup retries enabled, and required none. No retries are allowed during measured live traffic. [Raw Windows timing samples](docs/evidence/phase3-raw.json) include warm-up events. Filter to sequences 268 through 382 inclusive and exclude replay events for the live percentiles. The independent workflow retained its own measurements as a run artifact.
 
 Free hosting can sleep after inactivity. Render lists January 22, 2027 at 06:55 UTC as the expiration of this free database. Export or migrate the data before then. The tests cover active connections and do not establish cold-start times or universal network guarantees.
 
