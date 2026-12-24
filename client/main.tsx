@@ -199,6 +199,7 @@ function Dashboard({
 }: { match: Match; balls: Delivery[]; messages: ChatMessage[] } & FanProps) {
   const [view, setView] = useState("Ball by ball");
   const [expanded, setExpanded] = useState(false);
+  const [announce, setAnnounce] = useState(true);
   const waiting = m.status === "waiting";
   return (
     <main id="match" tabIndex={-1}>
@@ -219,10 +220,14 @@ function Dashboard({
             <Team name={m.away} />
           </div>
           <div
-            className="flex items-baseline gap-4"
-            aria-live="polite"
+            className="sr-only"
+            aria-live={announce && fans.connected ? "polite" : "off"}
             aria-atomic="true"
           >
+            {m.innings === 1 ? m.home : m.away}, {m.runs} runs for {m.wickets}{" "}
+            wickets after {m.legalBalls} legal balls.
+          </div>
+          <div className="flex items-baseline gap-4" aria-hidden="true">
             <strong>
               {m.runs}/{m.wickets}
             </strong>
@@ -344,6 +349,14 @@ function Dashboard({
                 <dd>{m.lastSeq ? "#" + m.lastSeq : "None yet"}</dd>
               </div>
             </dl>
+            <label className="announce">
+              <input
+                type="checkbox"
+                checked={announce}
+                onChange={(e) => setAnnounce(e.target.checked)}
+              />
+              Announce scores to screen readers
+            </label>
             <button
               onClick={() => setExpanded(!expanded)}
               aria-expanded={expanded}
@@ -390,6 +403,9 @@ function App() {
   );
   return (
     <>
+      <a className="skip" href="#match">
+        Skip to match
+      </a>
       <header>
         <div className="shell flex items-center justify-between">
           <div className="brand">
@@ -418,10 +434,12 @@ function App() {
       </header>
       <div className="shell">
         {error ? (
-          <main className="empty">
-            <h1>{error}</h1>
+          <main id="match" tabIndex={-1} className="empty">
+            <div role="alert">
+              <h1>{error}</h1>
+            </div>
             <button
-              className="flex gap-2 mt-4"
+              className="retry flex gap-2 mt-4"
               onClick={() => retry((n) => n + 1)}
             >
               <RefreshCw size={18} />
@@ -446,7 +464,11 @@ function App() {
             />
           </>
         ) : (
-          <main role="status">Loading match…</main>
+          <main id="match" tabIndex={-1}>
+            <div role="status" className="loading">
+              <Radio size={24} /> Loading match…
+            </div>
+          </main>
         )}
         <footer className="flex justify-between">
           <span>Krikbuzz Live</span>

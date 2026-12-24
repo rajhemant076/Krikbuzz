@@ -59,6 +59,7 @@ export function Account({
     <>
       <button
         className="account"
+        aria-haspopup="dialog"
         ref={trigger}
         onClick={() => {
           setSignup(false);
@@ -149,11 +150,12 @@ export function Account({
                 name="password"
                 required
                 minLength={signup ? 8 : 1}
+                aria-describedby={signup ? "password-help" : undefined}
                 maxLength={128}
                 autoComplete={signup ? "new-password" : "current-password"}
               />
             </label>
-            {signup && <p>Use at least 8 characters.</p>}
+            {signup && <p id="password-help">Use at least 8 characters.</p>}
             <button className="primary" disabled={busy}>
               {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
             </button>
@@ -163,6 +165,9 @@ export function Account({
               onClick={() => {
                 setSignup(!signup);
                 setMessage("");
+                requestAnimationFrame(() =>
+                  dialog.current?.querySelector("input")?.focus(),
+                );
               }}
             >
               {signup ? "Already registered? Sign in" : "Create account"}

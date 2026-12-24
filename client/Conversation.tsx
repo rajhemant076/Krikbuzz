@@ -21,6 +21,7 @@ export function Conversation({
     seq: string | null;
   }>();
   const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     if (list.current && follow.current)
@@ -91,6 +92,7 @@ export function Conversation({
         <div
           className="room"
           role="log"
+          tabIndex={0}
           aria-label="Match messages"
           ref={list}
           onScroll={(e) => {
@@ -120,7 +122,15 @@ export function Conversation({
         <>
           <div className="questions">
             {suggestions.map((q) => (
-              <button key={q} disabled={busy} onClick={() => setDraft(q)}>
+              <button
+                key={q}
+                disabled={busy}
+                onClick={() => {
+                  if (!session) return signIn();
+                  setDraft(q);
+                  input.current?.focus();
+                }}
+              >
                 {q}
               </button>
             ))}
@@ -137,9 +147,10 @@ export function Conversation({
       {session ? (
         <form onSubmit={send}>
           <input
+            ref={input}
             required
             maxLength={chat ? 400 : 280}
-            disabled={busy}
+            readOnly={busy}
             value={draft}
             aria-label={chat ? "Message" : "Question"}
             placeholder={chat ? "Cheer for your team…" : "Ask about the match…"}

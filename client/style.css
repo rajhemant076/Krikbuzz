@@ -1,5 +1,94 @@
 @import "tailwindcss" source(none);
 @source "./main.tsx";
+.skip {
+  position: fixed;
+  left: 12px;
+  top: -100px;
+  z-index: 5;
+  background: white;
+  padding: 14px;
+  border-radius: 8px;
+}
+.skip:focus {
+  top: 10px;
+}
+.loading,
+.retry,
+.announce {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.loading,
+.retry {
+  background: #08654f;
+  justify-content: center;
+  color: white;
+  border-radius: 12px;
+  padding: 14px 22px;
+  font-weight: 650;
+}
+.loading {
+  min-height: 220px;
+  background: #0b3a3c;
+}
+.announce {
+  cursor: pointer;
+  font-size: 13px;
+}
+.announce input {
+  accent-color: #08654f;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+:is(.details, .board, .auth, .questions, .buckets) button,
+button.account,
+button.submit-pick {
+  min-height: 44px;
+}
+.tabs button:focus-visible,
+.room:focus-visible,
+.rank-list:focus-visible {
+  outline: 3px solid #087257;
+  outline-offset: -4px;
+}
+.auth input:focus-visible,
+input[type="checkbox"]:focus-visible {
+  outline: 3px solid #087257;
+  outline-offset: 2px;
+}
+.panel {
+  box-shadow: 0 4px 14px #0c383506;
+}
+.tabs button:hover,
+.buckets button:enabled:hover {
+  background: #edfaf4;
+}
+button.submit-pick:enabled:hover,
+.join:hover,
+.auth .primary:hover {
+  background: #034b3a;
+}
+@media (max-width: 380px) {
+  .panel .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 0;
+  }
+  .panel .tabs button {
+    height: 44px;
+  }
+  .hero .sides {
+    font-size: 16px;
+    gap: 7px;
+  }
+  .auth.auth {
+    padding: 22px;
+  }
+}
 body {
   background: #f3f6f5;
   color: #122e35;
