@@ -51,8 +51,15 @@ export const bodies = {
     over: z.int().positive(),
     bucket: z.enum(["0-5", "6-10", "11+"]),
   }),
-  chat: z.object({ text: z.string().trim().min(1) }),
-  ask: z.object({ question: z.string().trim().min(1) }),
+  chat: z.object({
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(400)
+      .refine((t) => !t.includes("\0")),
+  }),
+  ask: z.object({ question: z.string().trim().min(1).max(280) }),
 };
 export const overs = (legal: number) =>
   Math.floor(legal / 6) + "." + (legal % 6);

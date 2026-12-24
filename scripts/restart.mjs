@@ -63,7 +63,9 @@ async function collect(since, count) {
         reject(error);
       });
       ws.on("message", (msg) => {
-        events.push(JSON.parse(msg.toString()));
+        const event = JSON.parse(msg.toString());
+        if (event.type !== "ball") return;
+        events.push(event);
         if (events.length === count) {
           clearTimeout(timer);
           resolve();

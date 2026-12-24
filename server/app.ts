@@ -4,6 +4,8 @@ import { liveHub } from "./live.js";
 import { cursor, bodies } from "../shared/contract.js";
 import type { Pool } from "pg";
 import { rankings, submit } from "./predictions.js";
+import { groq, moderate, type Model } from "./ai.js";
+import { reserveAttempt, saveMessage, recentChat } from "./chat.js";
 import type { repository } from "./db.js";
 
 import type { authentication } from "./auth.js";
@@ -14,6 +16,7 @@ export function createApp(
   auth?: ReturnType<typeof authentication>,
   demo?: ReturnType<typeof simulator>,
   db?: Pool,
+  model: Model = groq(),
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -23,8 +26,54 @@ export function createApp(
     store,
     demo,
     db ? (id) => rankings(db, id) : undefined,
+    db ? (id) => recentChat(db, id) : undefined,
   );
   if (db && auth) {
+    app.post(
+      "/api/matches/:id/chat",
+      auth.requireRole(),
+      express.json({ limit: "4kb" }),
+      async (req, res) => {
+        const id = String(req.params.id);
+        const input = bodies.chat.safeParse(req.body);
+        if (!input.success) {
+          res
+            .status(400)
+            .json({ error: "Enter a message of 1–400 characters." });
+          return;
+        }
+        if (!(await store.matches()).some((m) => m.id === id)) {
+          res.status(404).json({ error: "Unknown match" });
+          return;
+        }
+        const user = res.locals.user;
+        if (!(await reserveAttempt(db, user.id))) {
+          res
+            .status(429)
+            .json({ error: "Five messages per ten seconds. Please wait." });
+          return;
+        }
+        const { text } = input.data;
+        const decision = await moderate(model, text).catch(() => null);
+        if (decision === null) {
+          res
+            .status(503)
+            .json({
+              error: "Moderation unavailable. Your message was not posted.",
+            });
+          return;
+        }
+        if (decision === "block") {
+          res
+            .status(422)
+            .json({ error: "Please keep the conversation respectful." });
+          return;
+        }
+        const message = await saveMessage(db, id, user, text);
+        sockets.publish(id, { type: "chat", message });
+        res.json({ message });
+      },
+    );
     const optional: express.RequestHandler = (req, res, next) =>
       req.get("authorization") ? auth.requireRole()(req, res, next) : next();
     app.get("/api/matches/:id/leaderboard", optional, async (req, res) => {

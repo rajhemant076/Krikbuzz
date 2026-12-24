@@ -5,6 +5,7 @@ import type { repository } from "./db.js";
 import type { simulator } from "./simulator.js";
 import type { Ranking } from "../shared/predictions.js";
 import { completed } from "./predictions.js";
+import type { ChatMessage, SideEvent } from "../shared/chat.js";
 import { cursor } from "../shared/contract.js";
 type Store = ReturnType<typeof repository>;
 type Peer = {
@@ -69,9 +70,20 @@ export function liveHub(
   store: Store,
   demo?: Pick<ReturnType<typeof simulator>, "subscribe">,
   readBoard?: (id: string) => Promise<Ranking[]>,
+  readChat?: (id: string) => Promise<ChatMessage[]>,
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const peers = new Map<WebSocket, Peer>();
+  function publish(id: string, event: SideEvent) {
+    const payload = JSON.stringify(event);
+    for (const [ws, p] of peers)
+      if (
+        p.match === id &&
+        ws.readyState === WebSocket.OPEN &&
+        ws.bufferedAmount < 256 * 1024
+      )
+        ws.send(payload);
+  }
   const boundaries = new WeakMap<IncomingMessage, number>();
   sockets.on("headers", (headers, req) =>
     headers.push("X-Replay-Through: " + boundaries.get(req)),
@@ -127,6 +139,13 @@ export function liveHub(
           p.alive = true;
         });
         p.advance(match.lastSeq);
+        if (readChat)
+          void readChat(id)
+            .then((messages) => {
+              if (ws.readyState === WebSocket.OPEN)
+                ws.send(JSON.stringify({ type: "chat_history", messages }));
+            })
+            .catch(() => ws.close(1011, "Chat history unavailable"));
       });
     } catch {
       reject("503 Service Unavailable");
@@ -165,5 +184,5 @@ export function liveHub(
     clearInterval(repair);
     off?.();
   });
-  return Object.assign(sockets, { publishLeaderboard });
+  return Object.assign(sockets, { publishLeaderboard, publish });
 }
