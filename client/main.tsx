@@ -21,6 +21,7 @@ import { Account, type Session } from "./Account";
 import { Predictions, type FanProps, type Update } from "./Predictions";
 import { Conversation } from "./Conversation";
 import type { ChatMessage } from "../shared/chat";
+import { mergeRecap, type Recap } from "../shared/recap";
 
 function Ball() {
   return (
@@ -195,8 +196,14 @@ function Dashboard({
   match: m,
   balls,
   messages,
+  recaps,
   ...fans
-}: { match: Match; balls: Delivery[]; messages: ChatMessage[] } & FanProps) {
+}: {
+  match: Match;
+  balls: Delivery[];
+  messages: ChatMessage[];
+  recaps: Recap[];
+} & FanProps) {
   const [view, setView] = useState("Ball by ball");
   const [expanded, setExpanded] = useState(false);
   const [announce, setAnnounce] = useState(true);
@@ -253,6 +260,31 @@ function Dashboard({
           Predict &amp; leaderboard <ArrowRight size={15} />
         </a>
       </nav>
+      {recaps.length > 0 && (
+        <section className="recaps panel" aria-label="Innings summaries">
+          {recaps.map((r) => (
+            <details key={r.through}>
+              <summary>
+                <span className="recap-source">
+                  {r.source === "ai" ? "AI recap" : "Scorebook"}
+                </span>
+                <b>
+                  Game {r.gameNo} · {r.innings === 1 ? m.home : m.away}
+                </b>
+                <span className="recap-title">{r.summary}</span>
+                <span className="recap-action">
+                  3 highlights <ChevronDown size={16} />
+                </span>
+              </summary>
+              <ol>
+                {r.highlights.map((h) => (
+                  <li key={h}>{h}</li>
+                ))}
+              </ol>
+            </details>
+          ))}
+        </section>
+      )}
       <div className="match-grid">
         <section
           className="panel"
@@ -378,6 +410,7 @@ function Dashboard({
   );
 }
 function App() {
+  const [recaps, setRecaps] = useState<Recap[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [session, setSession] = useState<Session>();
   const [update, setUpdate] = useState<Update>();
@@ -398,6 +431,7 @@ function App() {
         setError,
         setUpdate,
         setMessages,
+        (incoming) => setRecaps((prev) => mergeRecap(prev, incoming)),
       ),
     [attempt],
   );
@@ -454,6 +488,7 @@ function App() {
               </div>
             )}
             <Dashboard
+              recaps={recaps.filter((r) => r.through <= match.lastSeq)}
               messages={messages}
               match={match}
               balls={balls}

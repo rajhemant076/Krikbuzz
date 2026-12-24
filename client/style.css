@@ -1,5 +1,86 @@
 @import "tailwindcss" source(none);
 @source "./main.tsx";
+.recaps {
+  margin-top: 16px;
+}
+.recaps details + details {
+  border-top: 1px solid #dae6e3;
+}
+.recaps summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 20px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.recaps summary::-webkit-details-marker {
+  display: none;
+}
+.recaps summary:focus-visible {
+  outline: 3px solid #087257;
+  outline-offset: -4px;
+}
+.recaps summary:hover,
+.recaps details[open] {
+  background: #f2fbf7;
+}
+.recap-source {
+  color: #06553f;
+  background: #d4f8e8;
+  font-weight: 750;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.recap-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: #08634f;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.recaps details[open] svg {
+  transform: rotate(180deg);
+}
+.recaps ol {
+  list-style: decimal;
+  padding: 0 20px 16px 40px;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.recaps li::marker {
+  color: #076349;
+  font-weight: 700;
+}
+@media (max-width: 950px) {
+  .recaps summary {
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 12px;
+    font-size: 12px;
+  }
+  .recap-title {
+    width: 100%;
+    order: 4;
+    font-size: 13px;
+  }
+  .recap-source {
+    padding: 3px 5px;
+  }
+}
+@media (max-width: 767px) {
+  .recaps {
+    margin-top: 0;
+  }
+  .recaps + .match-grid {
+    margin-top: 12px;
+  }
+}
 .skip {
   position: fixed;
   left: 12px;

@@ -174,6 +174,23 @@ try {
         pick.points,
         "points",
       );
+      // Advance the remaining innings in the isolated schema without waiting
+      // for a full five-over game in CI.
+      for (
+        let step = 0;
+        step < 60 && !(await page.locator(".recap-source").count());
+        step++
+      ) {
+        await pool.query("UPDATE " + schema + ".matches SET next_due=now()");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      for (const viewer of [page, guest]) {
+        const recap = viewer.locator(".recaps details").first();
+        await recap.getByText("AI recap", { exact: true }).waitFor();
+        await recap.locator("summary").press("Enter");
+        assert.equal(await recap.getByRole("listitem").count(), 3);
+      }
+      console.log("Both viewers received three AI highlights");
       await guest.close();
     }
     await account.click();

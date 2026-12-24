@@ -4,6 +4,7 @@ import { z } from "zod";
 import { messageSchema, type ChatMessage } from "../shared/chat";
 import type { Update } from "./Predictions";
 import { nextOver } from "../shared/predictions";
+import { recapSchema, type Recap } from "../shared/recap";
 const key = "krikbuzz:demo:v1";
 const schema = z.object({
   match: matchSchema,
@@ -30,6 +31,7 @@ export function stream(
   failed: (value: string) => void,
   leaderboard: (update?: Update) => void,
   chat: (messages: ChatMessage[]) => void,
+  recap: (value: Recap) => void,
 ) {
   let messages: ChatMessage[] = [];
   let snapshot = restore();
@@ -131,6 +133,11 @@ export function stream(
         if (id !== round || !snapshot) return;
         try {
           const raw = JSON.parse(data);
+          if (raw.type === "innings_summary") {
+            const result = recapSchema.safeParse(raw);
+            if (result.success) recap(result.data);
+            return;
+          }
           if (raw.type === "chat" || raw.type === "chat_history") {
             const incoming = messageSchema
               .array()
