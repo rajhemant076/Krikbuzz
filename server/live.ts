@@ -6,6 +6,7 @@ import type { simulator } from "./simulator.js";
 import type { Ranking } from "../shared/predictions.js";
 import { completed } from "./predictions.js";
 import type { ChatMessage, SideEvent } from "../shared/chat.js";
+import { relay, type Broadcast } from "./relay.js";
 import { cursor } from "../shared/contract.js";
 type Store = ReturnType<typeof repository>;
 type Peer = {
@@ -74,7 +75,17 @@ export function liveHub(
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const peers = new Map<WebSocket, Peer>();
-  function publish(id: string, event: SideEvent) {
+  const bus = relay(deliver);
+  function deliver(id: string, event: Broadcast) {
+    if (event.type === "refresh") return void refreshBoard(id, event.gameNo);
+    if (event.type === "ball") {
+      const frame = JSON.stringify(event);
+      for (const p of peers.values())
+        if (p.match === id) p.advance(event.seq, frame);
+      if (completed(event) || event.scoreAfter.end)
+        void refreshBoard(id, event.gameNo);
+      return;
+    }
     const payload = JSON.stringify(event);
     for (const [ws, p] of peers)
       if (
@@ -85,11 +96,19 @@ export function liveHub(
         ws.send(payload);
   }
   const boundaries = new WeakMap<IncomingMessage, number>();
-  sockets.on("headers", (headers, req) =>
-    headers.push("X-Replay-Through: " + boundaries.get(req)),
-  );
+  sockets.on("headers", (headers, req) => {
+    headers.push(
+      "X-Replay-Through: " + boundaries.get(req),
+      "X-Hub-Id: " + bus.origin,
+      "X-Fanout: " + bus.state(),
+    );
+  });
   const versions = new Map<string, number>();
   async function publishLeaderboard(id: string, gameNo: number) {
+    bus.send(id, { type: "refresh", gameNo });
+    await refreshBoard(id, gameNo);
+  }
+  async function refreshBoard(id: string, gameNo: number) {
     if (!readBoard || !peers.size) return;
     const version = (versions.get(id) ?? 0) + 1;
     versions.set(id, version);
@@ -109,12 +128,16 @@ export function liveHub(
       console.warn("Leaderboard refresh failed");
     }
   }
+  function publish(
+    id: string,
+    event: Exclude<SideEvent, { type: "chat_history" }>,
+  ) {
+    deliver(id, event);
+    bus.send(id, event);
+  }
   const off = demo?.subscribe((ball) => {
-    const frame = JSON.stringify(ball);
-    for (const p of peers.values())
-      if (p.match === "demo") p.advance(ball.seq, frame);
-    if (completed(ball) || ball.scoreAfter.end)
-      void publishLeaderboard("demo", ball.gameNo);
+    deliver("demo", ball);
+    bus.send("demo", ball);
   });
   server.on("upgrade", async (req, socket, head) => {
     socket.on("error", () => socket.destroy());
@@ -183,6 +206,7 @@ export function liveHub(
     clearInterval(heartbeat);
     clearInterval(repair);
     off?.();
+    bus.close();
   });
   return Object.assign(sockets, { publishLeaderboard, publish });
 }

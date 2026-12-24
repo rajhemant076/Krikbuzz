@@ -70,7 +70,10 @@ const closings = [
 export function commentaryWorker(
   db: Pool,
   model: Model,
-  publish: (id: string, event: SideEvent) => void,
+  publish: (
+    id: string,
+    event: Extract<SideEvent, { type: "commentary" }>,
+  ) => void,
 ) {
   const generate = narrator(model);
   let stopping = false;
