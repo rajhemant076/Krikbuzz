@@ -183,6 +183,8 @@ Estimates are focused solo developer days, assuming familiarity with TypeScript 
 
 ### Phase 7 · G1 then G2 · 4–6 days
 
+[Implementation and evidence](README.md#two-websocket-hubs-and-innings-recaps) · The free deployment uses two independent Node workers sharing one container. PostgreSQL serializes simulator ticks and chat attempts across both processes. Redis distributes live events.
+
 **Goal** Demonstrate two working hubs and useful innings recaps.
 
 1. Deploy two replicas behind a WebSocket-capable load balancer. Elect one simulator owner per match with a database lease and recheck ownership and due time inside the write transaction. Share the chat window atomically through Redis and coordinate job claims.

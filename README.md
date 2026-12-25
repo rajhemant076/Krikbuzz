@@ -4,7 +4,24 @@
 
 The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
 
-[Phase 6 walkthrough and architecture](docs/phase6.md)
+[Phase 7 dual-hub benchmark](docs/evidence/phase7-hosted.json) · [Phase 6 walkthrough and architecture](docs/phase6.md)
+
+## Two WebSocket hubs and innings recaps
+
+The public service runs two Node workers behind one URL on one free Render container. The workers have separate memory and WebSocket connections. They share a host, so a container failure affects both. The [hosted acceptance run](https://github.com/rajhemant076/Krikbuzz/actions/runs/51644453086) on revision `79392ec` split 50 clients evenly. All received three matching AI recaps. The run measured 5,700 live receipts with a p95 of 204 ms, p99 of 218 ms and maximum of 754 ms. Ten reconnects recovered 50 balls in order. The slowest reconnect took 806 ms.
+
+To reproduce, configure the database and auth secret below. Set `REDIS_URL` to a private Redis or Valkey URL, `HUB_WORKERS=2` and `GROQ_API_KEY` in the server environment. Use a separate `REDIS_CHANNEL` per environment sharing a broker. The default channel is `krikbuzz:v1`. Render stores these settings on the web service. A fresh deployment from render.yaml starts in single-worker mode until the Redis settings are added. Keep the broker private. With neither Redis nor HUB_WORKERS set, local development uses one process.
+
+Each worker attempts the next delivery under the same PostgreSQL match lock and due-time check. Only the winner commits. It broadcasts locally and publishes to Redis. The other worker ignores its own messages and uses the same ordered delivery cursor for peer notifications and replay. A 400 ms database check catches unpublished balls. Redis also carries approved chat, public leaderboard refresh signals, commentary and recaps. Those events can be missed during a broker outage. Reconnecting reloads recent chat and recaps. The chat limit is shared in PostgreSQL. Login and Ask limits apply per process.
+
+After an innings ends, open **3 highlights** above the match views. The last two completed innings are available, including across demo loops. A transaction queues one recap per match, game and innings. Workers claim jobs with PostgreSQL row locks, a 20-second lease and an attempt number to fence stale writes. Groq chooses one of two verified headlines and three distinct highlight indices from the scorebook. The server substitutes the original facts. Failed or invalid choices give a **Scorebook** fallback with up to three attempts when configured. Each `innings_summary` frame has `gameNo`, `innings`, `through`, `source`, `summary` and exactly three `highlights`. It never advances the ball cursor.
+
+For local integration tests export `TEST_DATABASE_URL` and `TEST_REDIS_URL` before running the verification commands below. The browser test starts independent servers on ports 3199 and 3200. For a public run use the following commands. The dual check requires two different X-Hub-Id values, X-Fanout set to redis and a matching live AI recap on every client.
+
+~~~sh
+npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --clients 50 --balls 100 --revision <deployed-commit>
+node scripts/check-evidence.mjs
+~~~
 
 On a phone, follow the latest six deliveries from left to right on the scoreboard. The feed below shows the newest ball first. Choose **Pause feed** to hold the current deliveries while the score continues. **Resume feed** jumps to the latest window. Use **Predict & leaderboard** to skip the feed. Keyboard users can press Tab then Enter to skip the header. Match info includes a control for screen-reader score announcements.
 
@@ -90,7 +107,7 @@ OpenAPI uses {id} for the same path parameter as Express :id. Test fixtures are 
 
 ## Fan chat and AI
 
-Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL defaults to openai/gpt-oss-20b. Keep credentials out of the browser, Git and test fixtures. The API sends only message text, the question or anonymized delivery facts and clauses to Groq. Approved chat is public. Never include secrets in a chat or question.
+Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL defaults to openai/gpt-oss-20b. Keep credentials out of the browser, Git and test fixtures. The API sends message text, questions, anonymized delivery clauses or summary candidates with simulated player names and scores to Groq. Approved chat is public. Never include secrets in a chat or question.
 
 - Fan chat accepts 1–400 characters. A per-user rolling window allows five valid attempts across tabs in ten seconds. Excess requests return 429. Explicit abuse or a blocking model verdict returns 422. Missing, invalid or timed-out moderation returns 503 and nothing is published. Approved messages are sent only to the room for that match. Reconnects receive up to 40 recent messages. Clients merge by message ID.
 - Ask accepts up to 280 characters and 15 questions per account per minute. The server recognizes a bounded set of questions and uses the model for intent classification. Names, numbers and ties come from saved deliveries through X-Answer-Seq. The model never writes SQL or provides the final statistics. Top scorers and boundary counts default to this game. Scores, wickets, run rate, over totals and the last ball default to this innings. Unsupported questions receive a refusal. Common questions can still be answered without a provider.
