@@ -21,6 +21,38 @@ const pick = { innings: 1, over: 1, bucket: "0-5" } as const;
 const route = "/api/matches/demo/predictions";
 const board = "/api/matches/demo/leaderboard";
 testDB(
+  "keeps opening picks separate across games, locks on an opening wide and scores once",
+  () =>
+    isolatedDatabase(async (db) => {
+      const fan = await register(db, fixtures.signup);
+      const late = await register(db, {
+        ...fixtures.signup,
+        email: "other@example.test",
+      });
+      await db.query("UPDATE matches SET overs_limit=1");
+      expect((await submit(db, "demo", fan.id, pick, "1")).status).toBe(200);
+      for (let n = 0; n < 6; n++) await tick(db, 0.5);
+      await tick(db, 0.2);
+      expect((await submit(db, "demo", fan.id, pick, "1")).status).toBe(409);
+      expect((await submit(db, "demo", fan.id, pick, "2")).body).toMatchObject({
+        gameNo: 2,
+        state: "pending",
+      });
+      for (let n = 0; n < 5; n++) await tick(db, 0.2);
+      expect((await submit(db, "demo", fan.id, pick)).status).toBe(409);
+      expect((await rankings(db, "demo", fan.id))[0].points).toBe(3);
+      expect(await tick(db, 0)).toMatchObject({ gameNo: 2, extra: "wide" });
+      expect((await submit(db, "demo", late.id, pick, "2")).status).toBe(409);
+      for (let n = 0; n < 6; n++) await tick(db, 0.2);
+      expect((await rankings(db, "demo", fan.id))[0]).toMatchObject({
+        points: 10,
+        scored: 1,
+        picks: [{ gameNo: 2, actualRuns: 1 }],
+      });
+    }),
+  15000,
+);
+testDB(
   "enforces fan access, one pick per fan, opening extras, leaderboard privacy and exact-once awards",
   () =>
     isolatedDatabase(async (db) => {
@@ -119,8 +151,11 @@ testDB(
       const [entry] = await rankings(db, "demo", fan.id);
       expect(entry.picks?.map((b) => b.state)).toEqual(["void", "void"]);
       expect(entry.points).toBe(0);
+      expect((await submit(db, "demo", fan.id, pick, "2")).status).toBe(200);
       await tick(db);
-      expect(await rankings(db, "demo")).toEqual([]);
+      expect(await rankings(db, "demo")).toMatchObject([
+        { points: 0, scored: 0 },
+      ]);
       expect(
         (await submit(db, "demo", fan.id, { ...pick, over: 2 }, "1")).status,
       ).toBe(409);

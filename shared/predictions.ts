@@ -7,8 +7,17 @@ export function nextOver(
   limit: number,
   ended: boolean,
 ) {
-  if (ended) return innings === 1 ? { innings: 2, over: 1 } : null;
-  return latestOver < limit ? { innings, over: latestOver + 1 } : null;
+  // Open the next innings during the final over, or immediately on an early finish.
+  if (ended || latestOver >= limit)
+    return { innings: innings === 1 ? 2 : 1, over: 1 };
+  return { innings, over: latestOver + 1 };
+}
+export function targetGame(
+  current: number,
+  innings: number,
+  target: { innings: number },
+) {
+  return current + Number(innings === 2 && target.innings === 1);
 }
 export function bucketFor(runs: number) {
   return buckets[runs <= 5 ? 0 : runs <= 10 ? 1 : 2];

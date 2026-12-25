@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import {
   nextOver,
+  targetGame,
   pointsFor,
   buckets,
   type PickInput,
@@ -29,7 +30,6 @@ export async function submit(
       await tx.query("ROLLBACK");
       return { status: 404, body: { error: "Unknown match" } };
     }
-    const gameNo = match.state?.gameNo ?? 1;
     const {
       rows: [last],
     } = await tx.query(
@@ -42,6 +42,7 @@ export async function submit(
       match.overs_limit,
       !!match.state?.end,
     );
+    const gameNo = targetGame(match.state?.gameNo ?? 1, match.innings, target);
     if (
       (expectedGame !== undefined && expectedGame !== String(gameNo)) ||
       target?.innings !== pick.innings ||

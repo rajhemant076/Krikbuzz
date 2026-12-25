@@ -15,10 +15,11 @@ it("scores every bucket and handles both boundaries", () => {
     [0, 3, 10],
   ]);
 });
-it("targets the next unstarted over and closes the game", () => {
+it("opens the next innings or game during the final over and on early finishes", () => {
   expect(nextOver(1, 0, 5, false)).toEqual({ innings: 1, over: 1 });
   expect(nextOver(1, 1, 5, false)).toEqual({ innings: 1, over: 2 });
-  expect(nextOver(1, 5, 5, false)).toBeNull();
+  expect(nextOver(1, 5, 5, false)).toEqual({ innings: 2, over: 1 });
   expect(nextOver(1, 5, 5, true)).toEqual({ innings: 2, over: 1 });
-  expect(nextOver(2, 3, 5, true)).toBeNull();
+  expect(nextOver(2, 3, 5, true)).toEqual({ innings: 1, over: 1 });
+  expect(nextOver(2, 5, 5, false)).toEqual({ innings: 1, over: 1 });
 });

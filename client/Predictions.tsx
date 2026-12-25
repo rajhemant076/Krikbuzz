@@ -3,6 +3,7 @@ import { Trophy, Target, LockKeyhole } from "lucide-react";
 import {
   buckets,
   nextOver,
+  targetGame,
   type Ranking,
   type Prediction,
   type PickInput,
@@ -38,6 +39,7 @@ function Form({
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<Prediction>();
   const accepted = existing ?? saved;
+  const gameNo = targetGame(match.gameNo ?? 1, match.innings, target);
   async function save() {
     if (!session || !choice || busy || !connected) return;
     setBusy(true);
@@ -48,7 +50,7 @@ function Form({
         headers: {
           Authorization: "Bearer " + session.token,
           "Content-Type": "application/json",
-          "X-Game-No": String(match.gameNo ?? 1),
+          "X-Game-No": String(gameNo),
         },
         body: JSON.stringify({ ...target, bucket: choice }),
         signal: AbortSignal.timeout(7000),
@@ -66,6 +68,7 @@ function Form({
   return (
     <>
       <p>
+        {gameNo !== (match.gameNo ?? 1) && <b>Next game {gameNo} · </b>}
         {target.innings === 1 ? match.home : match.away} · Innings{" "}
         {target.innings} · Over {target.over}
       </p>
@@ -167,7 +170,10 @@ export function Predictions({
   const own = personal?.find((row) => row.userId === session?.user.id);
   const picks = own?.picks ?? [];
   const existing = picks.find(
-    (p) => p.innings === target?.innings && p.over === target?.over,
+    (p) =>
+      p.gameNo === targetGame(game, match.innings, target) &&
+      p.innings === target.innings &&
+      p.over === target.over,
   );
   const last = picks.find((p) => p !== existing);
   const rows = liveRows ?? personal;
@@ -178,22 +184,14 @@ export function Predictions({
           <Target size={19} />
           Predict next over
         </h2>
-        {target ? (
-          <Form
-            key={target.innings + "-" + target.over}
-            {...props}
-            match={match}
-            target={target}
-            existing={existing}
-            refresh={() => refresh((v) => v + 1)}
-          />
-        ) : (
-          <p>
-            {match.end
-              ? "Game complete. Picks reopen in the next game."
-              : "Final over in progress. Predictions are closed."}
-          </p>
-        )}
+        <Form
+          key={target.innings + "-" + target.over}
+          {...props}
+          match={match}
+          target={target}
+          existing={existing}
+          refresh={() => refresh((v) => v + 1)}
+        />
         {last && (
           <p className="result" role="status">
             Innings {last.innings} · Over {last.over} · {last.bucket} runs

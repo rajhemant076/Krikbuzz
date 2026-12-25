@@ -111,6 +111,14 @@ export function liveHub(
   }
   async function refreshBoard(id: string, gameNo: number) {
     if (!readBoard || !peers.size) return;
+    // A future game's opening pick must not relabel the current standings.
+    try {
+      const match = (await store.matches()).find((m) => m.id === id);
+      if (!match || (match.gameNo ?? 1) !== gameNo) return;
+    } catch {
+      console.warn("Leaderboard game unavailable");
+      return;
+    }
     const version = (versions.get(id) ?? 0) + 1;
     versions.set(id, version);
     try {
