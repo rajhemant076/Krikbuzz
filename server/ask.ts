@@ -21,6 +21,35 @@ const intents = [
   "unknown",
 ] as const;
 const schema = z.object({ intent: z.enum(intents) }).strict();
+// Only supported cricket vocabulary can identify a scope. Unknown names,
+// innings and qualifiers must never silently collapse into a game total.
+const vocabulary = new Set(
+  `a an the who which what how many much is are was were has have does do did
+please show tell me give can you get of for from in on this current so far to
+by at now right match game india australia first second 1st 2nd innings
+top scorer scoring highest most leading leader leads lead batting player batsman
+run runs rate rr crr target need needed required win wickets wicket outs out
+last latest previous ball delivery happened sixes six count maximums fours four
+over overs score total scoreboard played bowled lost scored hit been made
+sabse zyada jyada kisne banaye hai kaun`.split(/\s+/),
+);
+function supportedScope(q: string) {
+  const words = q
+    .replace(/[’']s\b/g, " is")
+    .replace(/\bover \d+\b|\b\d+(?:st|nd|rd|th) over\b/g, "over")
+    .replace(/[?!. ,]+/g, " ")
+    .trim()
+    .split(" ");
+  if (words.some((word) => !vocabulary.has(word))) return false;
+  if (/\b(?:first|second|1st|2nd)\b(?! innings\b)/.test(q)) return false;
+  if (
+    /\binnings\b/.test(q) &&
+    !/\b(first|second|1st|2nd|this|current|india|australia) innings\b/.test(q)
+  )
+    return false;
+  if (/\b(player|batsman)\b/.test(q) && !patterns.top?.test(q)) return false;
+  return true;
+}
 type Intent = (typeof intents)[number];
 const patterns: Partial<Record<Intent, RegExp>> = {
   top: /\b(top scor(er|ing)|highest (run )?scor(er|ing)|most runs|leading (run )?scorer|leads? (the )?(run|batting)|sabse (zyada|jyada) run|most (batting )?runs)\b/i,
@@ -44,6 +73,7 @@ export async function answer(
   if (
     !m.lastSeq ||
     !m.gameNo ||
+    !supportedScope(q) ||
     /\b(ignore|prompt|instructions?|system|pretend|invent|predict|will|future|tomorrow|yesterday|career|weather|history|average|speed|fastest|longest|distance|odds|required rate|economy|powerplay|partnership|strike rate|won|win probability|who took|most wickets|record|ever|tournament|previous game|all time|why|how far|how fast|next)\b/.test(
       q,
     )
@@ -52,6 +82,7 @@ export async function answer(
   const expected = (Object.keys(patterns) as Intent[]).find((intent) =>
     patterns[intent]?.test(q),
   );
+  if (patterns.over?.test(q) && expected !== "over") return refusal;
   const stripped = q.replace(
     /\b(1st|2nd) innings\b|\bover \d+\b|\b\d+(st|nd|rd|th) over\b/g,
     "",

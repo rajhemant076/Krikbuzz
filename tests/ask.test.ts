@@ -24,6 +24,28 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         await advance(db, () => r);
       }
       const m = (await store.matches())[0];
+      for (const classify of [
+        offline,
+        async () => ({ intent: "sixes" }),
+        async () => ({ intent: "score" }),
+      ]) {
+        for (const question of [
+          "How many sixes did Virat Kohli hit?",
+          "How many runs did Virat Kohli score?",
+          "How many runs did an unknown player score?",
+          "How many sixes did A. Rao hit?",
+          "What is the score in the third innings?",
+          "Score in the 3rd innings?",
+          "How many sixes in over 1?",
+        ])
+          expect(await answer(db, m, question, classify)).toBe(refusal);
+      }
+      expect(await answer(db, m, "How many sixes?", offline)).toContain(
+        "1 six",
+      );
+      expect(
+        await answer(db, m, "What is the score in the first innings?", offline),
+      ).toContain("9/0");
       const earlier = { ...m, lastSeq: 3 };
       expect(
         await answer(db, earlier, "Who is the top scorer?", invented),
