@@ -55,3 +55,7 @@ docker compose --env-file .env.vm up -d --build --wait
 ~~~
 
 For rollback, check out the last known compatible revision and repeat the build. New migrations may require restoring a matching database backup into a separate volume before switching over.
+
+## Public acceptance
+
+After validating DNS and HTTPS, set the GitHub Actions repository variable `ORACLE_LIVE_URL` to your HTTPS origin without a trailing slash. Open **Public 50-client acceptance**, choose **Run workflow** on the deployed revision and select **oracle**. The workflow checks the public PWA shell, both Redis hubs, 100 consecutive balls, 10 reconnects, three-highlight AI recaps and persisted commentary. Automatic runs on workflow changes still use Render. Configure `GROQ_API_KEY` privately on the VM before testing. The optional `GROQ_SUMMARY_MODEL` overrides the default summary model.
