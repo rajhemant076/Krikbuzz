@@ -20,6 +20,12 @@ jobs:
       - name: Allow the concurrent Render rollout to settle
         if: github.event_name == 'push'
         run: sleep 90
+      - name: Verify the public PWA release before measurement
+        run: |
+          base=https://krikbuzz-live-vtsz.onrender.com
+          curl --retry 10 --retry-delay 5 --retry-all-errors -fsS "$base/sw.js" -o "$RUNNER_TEMP/sw.js"
+          grep -q 'krikbuzz-shell-' "$RUNNER_TEMP/sw.js"
+          curl -fsS "$base/manifest.webmanifest" | jq -e '.display == "standalone" and (.icons | length >= 2)'
       - name: Measure 50 clients for 100 balls and reconnect 10
         run: npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
       - name: Recalculate sequence and latency checks from raw samples

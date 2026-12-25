@@ -39,3 +39,4 @@ jobs:
           npm run smoke
           node scripts/browser.mjs
           node scripts/accessibility.mjs
+          node scripts/offline.mjs
