@@ -74,19 +74,41 @@ try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
   page.setDefaultTimeout(8000);
   await page.goto("http://127.0.0.1:3199");
+  await page.getByText("Connected", { exact: true }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
   const dialog = page.getByRole("dialog");
   const button = (name) => dialog.getByRole("button", { name, exact: true });
   for (const action of ["register", "login", "admin"]) {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     if (action === "register") {
       await button("Create account").click();
+      await page.waitForFunction(() => document.activeElement?.name === "name");
       await dialog.getByLabel("Name").fill("Asha");
     }
     await dialog
       .getByLabel("Email")
       .fill(action === "admin" ? "admin@example.test" : "asha@example.test");
     await dialog.getByLabel("Password").fill(password);
-    await button(action === "register" ? "Create account" : "Sign in").click();
+    const endpoint = action === "register" ? "signup" : "login";
+    const form = dialog.locator("form");
+    assert.ok(
+      await form.evaluate((el) => el.checkValidity()),
+      action + " form invalid",
+    );
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/auth/" + endpoint)),
+      form
+        .getByRole("button", {
+          name: action === "register" ? "Create account" : "Sign in",
+          exact: true,
+        })
+        .press("Enter"),
+    ]);
+    assert.equal(
+      response.status(),
+      200,
+      action + " returned HTTP " + response.status(),
+    );
     // A session change remounts the prediction form. Wait for that render
     // before interacting with a bucket or checking account privileges.
     await dialog.waitFor({ state: "hidden" });
