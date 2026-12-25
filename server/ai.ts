@@ -6,16 +6,26 @@ export type Model = (
   data: unknown,
 ) => Promise<unknown>;
 
+export class RateLimited extends Error {
+  constructor(readonly until: number) {
+    super("Groq rate limited");
+  }
+}
+
 export function groq(key = process.env.GROQ_API_KEY): Model {
   const active = { moderate: 0, ask: 0, commentary: 0, summary: 0 };
   const capacity = { moderate: 6, ask: 4, commentary: 2, summary: 1 };
-  let retryAfter = 0;
+  const cooldown = new Map<string, number>();
   return async (task, instructions, data) => {
-    if (!key || Date.now() < retryAfter || active[task] >= capacity[task])
-      throw Error("AI unavailable");
+    const model =
+      task === "summary"
+        ? process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b"
+        : process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+    const until = cooldown.get(model) ?? 0;
+    if (Date.now() < until) throw new RateLimited(until);
+    if (!key || active[task] >= capacity[task]) throw Error("AI unavailable");
     active[task]++;
     try {
-      const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
       const response = await fetch(
         "https://api.groq.com/openai/v1/chat/completions",
         {
@@ -46,12 +56,17 @@ export function groq(key = process.env.GROQ_API_KEY): Model {
         },
       );
       if (!response.ok) {
-        if (response.status === 429)
-          retryAfter =
-            Date.now() +
-            Math.min(120, Number(response.headers.get("retry-after")) || 15) *
-              1000;
         console.warn("Groq response", task, response.status);
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("retry-after"));
+          const retry = Math.max(
+            cooldown.get(model) ?? 0,
+            Date.now() +
+              (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000,
+          );
+          cooldown.set(model, retry);
+          throw new RateLimited(retry);
+        }
         throw Error("Model response unavailable");
       }
       const body = await response.json();

@@ -1,5 +1,35 @@
-import { expect, it } from "vitest";
-import { groq, moderate } from "../server/ai.js";
+import { expect, it, vi } from "vitest";
+import { groq, moderate, RateLimited } from "../server/ai.js";
+it("honors long retry-after per model without pausing moderation", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("GROQ_SUMMARY_MODEL", "summary-test");
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "900" } }),
+    )
+    .mockImplementation(async () =>
+      Response.json({
+        choices: [{ message: { content: '{"decision":"allow"}' } }],
+      }),
+    );
+  vi.stubGlobal("fetch", request);
+  try {
+    const call = groq("test");
+    await expect(call("summary", "", {})).rejects.toBeInstanceOf(RateLimited);
+    vi.advanceTimersByTime(899000);
+    await expect(call("summary", "", {})).rejects.toBeInstanceOf(RateLimited);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await moderate(call, "Good shot")).toBe("allow");
+    vi.advanceTimersByTime(1000);
+    await call("summary", "", {});
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 it("requires a valid decision and rejects an unconfigured provider", async () => {
   expect(await moderate(async () => ({ decision: "allow" }), "Nice six!")).toBe(
     "allow",
