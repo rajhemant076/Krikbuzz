@@ -7,8 +7,9 @@ import { descriptions } from "../shared/commentary.js";
 
 // Generate only from allowed clauses. The player names are inserted locally
 // so recurring outcomes can reuse a model-generated line without another call.
-export function narrator(model: Model) {
+export function narrator(model: Model, db?: Pool) {
   const cache = new Map<string, string[]>();
+  const pending = new Map<string, Promise<string[]>>();
   return async (b: Delivery) => {
     const choices = descriptions({
       ...b,
@@ -16,25 +17,34 @@ export function narrator(model: Model) {
       bowler: "{bowler}",
     });
     const key = JSON.stringify(choices);
-    let lines = cache.get(key);
-    if (!lines) {
-      const result = await model(
-        "commentary",
-        'Write two or three punchy one-line cricket commentary variations using only the supplied facts. Compose each with one supplied opening (optional), one exact delivery clause, and one optional closing. Separate parts with one space. Preserve placeholders and punctuation. Vary the combinations. Return {"lines":["...","..."]}.',
-        {
-          runs: b.runs,
-          batRuns: b.batRuns,
-          extra: b.extra,
-          wicket: b.wicket,
-          clauses: choices,
-          openings,
-          closings,
-        },
-      );
+    async function load() {
+      const stored =
+        db &&
+        (
+          await db.query(
+            "SELECT variants FROM commentary_templates WHERE outcome=$1",
+            [key],
+          )
+        ).rows[0];
+      const result = stored
+        ? { lines: stored.variants }
+        : await model(
+            "commentary",
+            'Write two or three punchy one-line cricket commentary variations using only the supplied facts. Compose each with one supplied opening (optional), one exact delivery clause, and one optional closing. Separate parts with one space. Preserve placeholders and punctuation. Vary the combinations. Return {"lines":["...","..."]}.',
+            {
+              runs: b.runs,
+              batRuns: b.batRuns,
+              extra: b.extra,
+              wicket: b.wicket,
+              clauses: choices,
+              openings,
+              closings,
+            },
+          );
       const parsed = z
         .object({ lines: z.array(z.string()).min(1).max(3) })
         .parse(result);
-      lines = parsed.lines.filter((line) =>
+      let lines = parsed.lines.filter((line) =>
         openings.some((start) =>
           choices.some((clause) =>
             closings.some(
@@ -52,7 +62,20 @@ export function narrator(model: Model) {
         );
         return repeatsPlayer ? clause : line;
       });
+      if (db && !stored)
+        await db.query(
+          "INSERT INTO commentary_templates(outcome,variants) VALUES($1,$2) ON CONFLICT DO NOTHING",
+          [key, JSON.stringify(lines)],
+        );
       cache.set(key, lines);
+      return lines;
+    }
+    let lines = cache.get(key);
+    if (!lines) {
+      const work =
+        pending.get(key) ?? load().finally(() => pending.delete(key));
+      pending.set(key, work);
+      lines = await work;
     }
     return lines[b.seq % lines.length]
       .replaceAll("{score}", b.scoreAfter.runs + "/" + b.scoreAfter.wickets)
@@ -75,24 +98,24 @@ export function commentaryWorker(
     event: Extract<SideEvent, { type: "commentary" }>,
   ) => void,
 ) {
-  const generate = narrator(model);
+  const generate = narrator(model, db);
   let stopping = false;
   let timer: NodeJS.Timeout;
   let active: Promise<void> | undefined;
-  let pauseUntil = 0;
   async function drain() {
-    if (pauseUntil > Date.now()) return;
     const { rows } = await db.query<{
       match_id: string;
       seq: number;
       event: Delivery;
+      attempts: number;
+      recent: boolean;
     }>(`
  WITH jobs AS (
- SELECT match_id,seq FROM commentary WHERE line IS NULL AND attempts<3 AND due<=clock_timestamp()
- ORDER BY due LIMIT 2 FOR UPDATE SKIP LOCKED)
+ SELECT match_id,seq FROM commentary WHERE line IS NULL AND due<=clock_timestamp()
+ ORDER BY seq DESC LIMIT 24 FOR UPDATE SKIP LOCKED)
  UPDATE commentary c SET attempts=c.attempts+1,due=clock_timestamp()+interval '15 seconds'
- FROM jobs j JOIN balls b USING(match_id,seq)
- WHERE c.match_id=j.match_id AND c.seq=j.seq RETURNING c.match_id,c.seq,b.event`);
+ FROM jobs j JOIN balls b USING(match_id,seq) JOIN matches m ON m.id=j.match_id
+ WHERE c.match_id=j.match_id AND c.seq=j.seq RETURNING c.match_id,c.seq,c.attempts,b.event,c.seq>m.last_seq-12 AS recent`);
     await Promise.all(
       rows.map(async (job) => {
         try {
@@ -101,7 +124,7 @@ export function commentaryWorker(
             "UPDATE commentary SET line=$3 WHERE match_id=$1 AND seq=$2 AND line IS NULL",
             [job.match_id, job.seq, line],
           );
-          if (updated.rowCount)
+          if (updated.rowCount && job.recent)
             publish(job.match_id, {
               type: "commentary",
               ballSeq: job.seq,
@@ -109,7 +132,16 @@ export function commentaryWorker(
               source: "ai",
             });
         } catch {
-          pauseUntil = Date.now() + 5000;
+          // Limit retries per job, never permanently abandon a delivery.
+          await db.query(
+            "UPDATE commentary SET due=clock_timestamp()+$4*interval '1 second' WHERE match_id=$1 AND seq=$2 AND attempts=$3 AND line IS NULL",
+            [
+              job.match_id,
+              job.seq,
+              job.attempts,
+              Math.min(300, 5 * 2 ** Math.min(job.attempts - 1, 6)),
+            ],
+          );
         }
       }),
     );

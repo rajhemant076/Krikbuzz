@@ -4,6 +4,51 @@ import { generate, initial } from "../server/cricket.js";
 import { advance } from "../server/simulator.js";
 import { isolatedDatabase } from "./database.js";
 import { repository } from "../server/db.js";
+it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "recovers exhausted jobs and reuses verified AI lines across restarts",
+  () =>
+    isolatedDatabase(async (db) => {
+      await advance(db, () => 0.5);
+      await db.query("UPDATE commentary SET attempts=3, due=now()");
+      const failed = commentaryWorker(
+        db,
+        async () => {
+          throw Error("offline");
+        },
+        () => {},
+      );
+      failed.run();
+      await failed.stop();
+      expect(
+        (await db.query("SELECT attempts,line FROM commentary")).rows,
+      ).toEqual([{ attempts: 4, line: null }]);
+      await db.query("UPDATE commentary SET due=now()");
+      const retry = commentaryWorker(
+        db,
+        async (_, __, data) => ({
+          lines: [(data as { clauses: string[] }).clauses[0]],
+        }),
+        () => {},
+      );
+      retry.run();
+      await retry.stop();
+      await db.query("UPDATE matches SET next_due=now()");
+      await advance(db, () => 0.5);
+      const restored = commentaryWorker(
+        db,
+        async () => {
+          throw Error("offline");
+        },
+        () => {},
+      );
+      restored.run();
+      await restored.stop();
+      const balls = await repository(db).history("demo", 0);
+      expect(balls.map((b) => b.source)).toEqual(["ai", "ai"]);
+      expect(balls[1].commentary).toContain(balls[1].batter);
+    }),
+  15000,
+);
 it("fills the model's compositional templates with recorded scores only", async () => {
   const b = generate(initial(), 5, 1, () => 0.9);
   const tell = narrator(async () => ({
