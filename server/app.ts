@@ -22,7 +22,7 @@ export function createApp(
   model: Model = groq(),
 ) {
   const app = express();
-  if (process.env.RENDER === "true") app.set("trust proxy", 1);
+  if (process.env.RENDER === "true" || process.env.TRUST_PROXY_HOPS==="1") app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const server = createServer(app);
   const sockets = liveHub(
