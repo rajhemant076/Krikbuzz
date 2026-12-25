@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Krikbuzz Live",
+  "short_name": "Krikbuzz",
+  "description": "Follow the live demo match and reopen your last scorecard offline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#092931",
+  "background_color": "#f3f6f5",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
