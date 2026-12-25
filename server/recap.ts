@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import type { Model } from "./ai.js";
+import { RateLimited, type Model } from "./ai.js";
 import { deliverySchema, type Delivery } from "../shared/cricket.js";
 import { overs } from "../shared/contract.js";
 import { recapSchema, type Recap } from "../shared/recap.js";
@@ -80,6 +80,101 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
   return { headlines, highlights };
 }
 
+function selection(count: number) {
+  return z
+    .object({
+      headline: z.int().min(0).max(1),
+      picks: z
+        .array(
+          z
+            .int()
+            .min(0)
+            .max(count - 1),
+        )
+        .length(3)
+        .refine((values) => new Set(values).size === 3),
+    })
+    .strict();
+}
+
+// A plan describes an editorial ordering for a specific kind of innings.
+// Validate both cached and newly generated indices against today's candidates.
+function planModel(
+  db: Pool,
+  model: Model,
+  balls: Delivery[],
+  retry: { at: number },
+): Model {
+  const s = balls.at(-1)!.scoreAfter;
+  const outcome =
+    s.target === null
+      ? "setting"
+      : s.runs >= s.target
+        ? "won"
+        : s.runs === s.target - 1
+          ? "tie"
+          : "lost";
+  const boundaries = balls.filter(
+    (b) => b.batRuns === 4 || b.batRuns === 6,
+  ).length;
+  const profile = {
+    outcome,
+    wicket: balls.some((b) => b.wicket),
+    boundaries:
+      boundaries === 0
+        ? "none"
+        : boundaries * 5 >= balls.length
+          ? "frequent"
+          : "occasional",
+  };
+  const name = process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b";
+  const scenario = JSON.stringify(["v1", name, profile]);
+  return async (task, instructions, data) => {
+    const schema = selection(profile.wicket ? 6 : 5);
+    const saved = await db.query(
+      "SELECT selection FROM recap_plans WHERE scenario=$1",
+      [scenario],
+    );
+    const cached = schema.safeParse(saved.rows[0]?.selection);
+    if (cached.success) return cached.data;
+    // One reservation per model across both workers. The HTTP timeout is 7s.
+    const claim = await db.query(
+      `INSERT INTO recap_capacity VALUES ($1,clock_timestamp()+interval '8 seconds')
+      ON CONFLICT(model) DO UPDATE SET available_at=excluded.available_at
+      WHERE recap_capacity.available_at<=clock_timestamp() RETURNING available_at`,
+      [name],
+    );
+    if (!claim.rowCount) {
+      const gate = await db.query(
+        "SELECT available_at FROM recap_capacity WHERE model=$1",
+        [name],
+      );
+      retry.at = gate.rows[0].available_at.getTime();
+      throw new RateLimited(retry.at);
+    }
+    try {
+      const plan = schema.parse(
+        await model(task, instructions, { ...(data as object), profile }),
+      );
+      await db.query(
+        `INSERT INTO recap_plans VALUES ($1,$2)
+        ON CONFLICT(scenario) DO UPDATE SET selection=excluded.selection`,
+        [scenario, plan],
+      );
+      return plan;
+    } catch (error) {
+      if (error instanceof RateLimited) {
+        retry.at = error.until;
+        await db.query(
+          "UPDATE recap_capacity SET available_at=greatest(available_at,$2) WHERE model=$1",
+          [name, new Date(error.until)],
+        );
+      }
+      throw error;
+    }
+  };
+}
+
 export async function compose(
   balls: Delivery[],
   home: string,
@@ -95,28 +190,13 @@ export async function compose(
     try {
       const raw = await model(
         "summary",
-        'Edit the cricket innings recap. Pick the best headline and rank three distinct, most newsworthy highlights. Prefer a wicket or decisive over to routine extras. Use only zero-based array indices. Return {"headline":0,"picks":[0,1,2]} as JSON.',
+        'Choose a reusable editorial plan for cricket innings matching this profile. Given example facts, select a headline order and rank three distinct highlight categories (top batter, biggest over, boundaries, extras, dots, and wicket if present). Prefer decisive events. Use only zero-based array indices. Return {"headline":0,"picks":[0,1,2]} as JSON.',
         facts,
       );
-      const choice = z
-        .object({
-          headline: z.int().min(0).max(1),
-          picks: z
-            .array(
-              z
-                .int()
-                .min(0)
-                .max(facts.highlights.length - 1),
-            )
-            .length(3),
-        })
-        .strict()
-        .parse(raw);
-      if (new Set(choice.picks).size === 3) {
-        headline = choice.headline;
-        picks = choice.picks;
-        source = "ai";
-      }
+      const choice = selection(facts.highlights.length).parse(raw);
+      headline = choice.headline;
+      picks = choice.picks;
+      source = "ai";
     } catch {
       /* keep the scorebook version and retry later */
     }
@@ -146,7 +226,7 @@ export async function processRecap(db: Pool, model?: Model) {
   } = await db.query(`
  WITH pending AS (
  SELECT match_id,seq FROM innings_recaps WHERE due<=clock_timestamp()
- ORDER BY due LIMIT 1 FOR UPDATE SKIP LOCKED)
+ ORDER BY (recap IS NULL) DESC,due LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE innings_recaps i SET due=clock_timestamp()+interval '20 seconds',attempts=i.attempts+1
  FROM pending p JOIN matches m ON m.id=p.match_id
  WHERE i.match_id=p.match_id AND i.seq=p.seq
@@ -156,19 +236,31 @@ export async function processRecap(db: Pool, model?: Model) {
     "SELECT event FROM balls WHERE match_id=$1 AND event->>'gameNo'=$2 AND event->>'innings'=$3 AND seq<=$4 ORDER BY seq",
     [job.match_id, job.game_no, job.innings, job.seq],
   );
+  const balls = rows.map((row) => deliverySchema.parse(row.event));
+  const retry = { at: 0 };
   const recap = await compose(
-    rows.map((row) => deliverySchema.parse(row.event)),
+    balls,
     job.home,
     job.away,
-    model,
+    model ? planModel(db, model, balls, retry) : undefined,
   );
-  const complete = recap.source === "ai" || !model || job.attempts >= 3;
+  const complete = recap.source === "ai" || !model;
+  const due = complete
+    ? null
+    : new Date(
+        Math.max(
+          retry.at,
+          Date.now() +
+            Math.min(900, 20 * 2 ** Math.min(6, job.attempts - 1)) * 1000,
+        ),
+      );
   const saved = await db.query(
-    `UPDATE innings_recaps SET recap=$3, due=CASE WHEN $4 THEN NULL ELSE due END
+    `UPDATE innings_recaps SET recap=$3, due=$4
  WHERE match_id=$1 AND seq=$2 AND attempts=$5 AND due IS NOT NULL`,
-    [job.match_id, job.seq, recap, complete, job.attempts],
+    [job.match_id, job.seq, recap, due, job.attempts],
   );
-  if (saved.rowCount) return { id: job.match_id, recap };
+  if (saved.rowCount && (!job.recap || complete))
+    return { id: job.match_id, recap };
 }
 
 export function recapWorker(
