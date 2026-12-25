@@ -1,5 +1,26 @@
 @import "tailwindcss" source(none);
 @source "./main.tsx";
+.offline-access,
+.offline-access div,
+.offline-access button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.offline-access {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: #08634f;
+  font-size: 13px;
+  padding: 12px 0;
+}
+.offline-access button {
+  background: #08654f;
+  color: white;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
 .recaps {
   margin-top: 16px;
 }

@@ -14,7 +14,7 @@ type Snapshot = { match: Match; balls: Delivery[] };
 function restore() {
   try {
     const snapshot = schema.parse(
-      JSON.parse(sessionStorage.getItem(key) ?? "null"),
+      JSON.parse(localStorage.getItem(key) ?? "null"),
     );
     if (
       snapshot.match.id === "demo" &&
@@ -47,7 +47,8 @@ export function stream(
     snapshot = next;
     render(next);
     try {
-      sessionStorage.setItem(key, JSON.stringify(next));
+      // Only the public score and deliveries belong in persistent storage.
+      localStorage.setItem(key, JSON.stringify(schema.parse(next)));
     } catch {
       /* Continue in memory. */
     }
@@ -74,6 +75,11 @@ export function stream(
     cancel();
     if (closed) return;
     const id = round;
+    if (!navigator.onLine) {
+      status("Offline");
+      if (!snapshot) failed("No score saved yet. Go online to load the match.");
+      return;
+    }
     request = new AbortController();
     const options = { signal: request.signal, cache: "no-store" as const };
     watch = window.setTimeout(reconnect, 15000);

@@ -17,6 +17,7 @@ import { overs, type Match } from "../shared/contract";
 import "./style.css";
 import { runRate, type Delivery } from "../shared/cricket";
 import { Feed, Recent, matchNote } from "./feed";
+import { OfflineAccess } from "./OfflineAccess";
 import { Account, type Session } from "./Account";
 import { Predictions, type FanProps, type Update } from "./Predictions";
 import { Conversation } from "./Conversation";
@@ -204,7 +205,9 @@ function Dashboard({
   messages: ChatMessage[];
   recaps: Recap[];
 } & FanProps) {
-  const [view, setView] = useState("Ball by ball");
+  const [view, setView] = useState(
+    navigator.onLine ? "Ball by ball" : "Scorecard",
+  );
   const [expanded, setExpanded] = useState(false);
   const [announce, setAnnounce] = useState(true);
   const waiting = m.status === "waiting";
@@ -219,7 +222,11 @@ function Dashboard({
         <div className="relative">
           <div className="eyebrow flex items-center gap-2">
             <i />
-            {waiting ? "AWAITING FIRST BALL" : m.status.toUpperCase()}
+            {!fans.connected
+              ? "SAVED SCORE"
+              : waiting
+                ? "AWAITING FIRST BALL"
+                : m.status.toUpperCase()}
           </div>
           <div className="sides">
             <Team name={m.home} />
@@ -418,7 +425,9 @@ function App() {
   const [match, setMatch] = useState<Match>();
   const [balls, setBalls] = useState<Delivery[]>([]);
   const [attempt, retry] = useState(0);
-  const [status, setStatus] = useState("Connecting");
+  const [status, setStatus] = useState(
+    navigator.onLine ? "Connecting" : "Offline",
+  );
   const [error, setError] = useState("");
   useEffect(
     () =>
@@ -485,6 +494,11 @@ function App() {
             {status !== "Connected" && (
               <div role="alert" className="mt-4 rounded-lg bg-amber-100 p-3">
                 {status} · Last saved score, delivery #{match.lastSeq}
+                {balls[0] && (
+                  <div>
+                    Recorded {new Date(balls[0].createdAtMs).toLocaleString()}
+                  </div>
+                )}
               </div>
             )}
             <Dashboard
@@ -505,6 +519,7 @@ function App() {
             </div>
           </main>
         )}
+        <OfflineAccess />
         <footer className="flex justify-between">
           <span>Krikbuzz Live</span>
           <a className="inline-flex gap-2 items-center" href="/api/health">
