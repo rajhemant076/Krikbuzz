@@ -5,6 +5,42 @@ import type { Delivery } from "../shared/cricket.js";
 import type { SideEvent } from "../shared/chat.js";
 import { descriptions } from "../shared/commentary.js";
 
+function supported(line: string, choices: string[]) {
+  return openings.some((start) =>
+    choices.some((clause) =>
+      closings.some(
+        (end) => [start, clause, end].filter(Boolean).join(" ") === line,
+      ),
+    ),
+  );
+}
+
+// Older builds persisted the verified AI line, but not the original template.
+// Never use event.commentary here: that field also contains non-AI fallbacks.
+async function historicalTemplates(db: Pool, b: Delivery, choices: string[]) {
+  const { rows } = await db.query<{ line: string; event: Delivery }>(
+    `
+    SELECT c.line,b.event FROM commentary c JOIN balls b USING(match_id,seq)
+    WHERE c.line IS NOT NULL AND b.event->>'batRuns'=$1
+      AND b.event->>'wicket'=$2 AND (b.event->>'extra') IS NOT DISTINCT FROM $3::text
+    ORDER BY c.seq DESC LIMIT 24`,
+    [b.batRuns, b.wicket, b.extra],
+  );
+  const variants = new Set<string>();
+  for (const { line, event } of rows) {
+    const template = line
+      .replaceAll(event.batter, "{batter}")
+      .replaceAll(event.bowler, "{bowler}")
+      .replaceAll(
+        event.scoreAfter.runs + "/" + event.scoreAfter.wickets,
+        "{score}",
+      );
+    if (supported(template, choices)) variants.add(template);
+    if (variants.size === 3) break;
+  }
+  return [...variants];
+}
+
 // Generate only from allowed clauses. The player names are inserted locally
 // so recurring outcomes can reuse a model-generated line without another call.
 export function narrator(model: Model, db?: Pool) {
@@ -26,33 +62,28 @@ export function narrator(model: Model, db?: Pool) {
             [key],
           )
         ).rows[0];
-      const result = stored
-        ? { lines: stored.variants }
-        : await model(
-            "commentary",
-            'Write two or three punchy one-line cricket commentary variations using only the supplied facts. Compose each with one supplied opening (optional), one exact delivery clause, and one optional closing. Separate parts with one space. Preserve placeholders and punctuation. Vary the combinations. Return {"lines":["...","..."]}.',
-            {
-              runs: b.runs,
-              batRuns: b.batRuns,
-              extra: b.extra,
-              wicket: b.wicket,
-              clauses: choices,
-              openings,
-              closings,
-            },
-          );
+      const recovered =
+        db && !stored ? await historicalTemplates(db, b, choices) : [];
+      const result =
+        stored || recovered.length
+          ? { lines: stored?.variants ?? recovered }
+          : await model(
+              "commentary",
+              'Write two or three punchy one-line cricket commentary variations using only the supplied facts. Compose each with one supplied opening (optional), one exact delivery clause, and one optional closing. Separate parts with one space. Preserve placeholders and punctuation. Vary the combinations. Return {"lines":["...","..."]}.',
+              {
+                runs: b.runs,
+                batRuns: b.batRuns,
+                extra: b.extra,
+                wicket: b.wicket,
+                clauses: choices,
+                openings,
+                closings,
+              },
+            );
       const parsed = z
         .object({ lines: z.array(z.string()).min(1).max(3) })
         .parse(result);
-      let lines = parsed.lines.filter((line) =>
-        openings.some((start) =>
-          choices.some((clause) =>
-            closings.some(
-              (end) => [start, clause, end].filter(Boolean).join(" ") === line,
-            ),
-          ),
-        ),
-      );
+      let lines = parsed.lines.filter((line) => supported(line, choices));
       if (!lines.length) throw Error("Ungrounded commentary");
       lines = lines.map((line) => {
         const [opening, clause] = line.split(" — ");

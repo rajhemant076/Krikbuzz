@@ -5,6 +5,29 @@ import { advance } from "../server/simulator.js";
 import { isolatedDatabase } from "./database.js";
 import { repository } from "../server/db.js";
 it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "reconstructs only verified historical templates and replaces the old players and score",
+  () =>
+    isolatedDatabase(async (db) => {
+      const original = (await advance(db, () => 0.5))!;
+      const unavailable = async () => {
+        throw Error("quota exhausted");
+      };
+      const generate = narrator(unavailable, db);
+      await expect(generate(original)).rejects.toThrow("quota exhausted");
+      await db.query("UPDATE commentary SET line='Unverified 999 runs!'");
+      await expect(generate(original)).rejects.toThrow("quota exhausted");
+      await db.query("UPDATE commentary SET line=$1", [
+        original.batter + " scores one. The score is 1/0.",
+      ]);
+      await db.query("UPDATE matches SET next_due=now()");
+      const next = (await advance(db, () => 0.5))!;
+      expect(await generate(next)).toBe(
+        next.batter + " scores one. The score is 2/0.",
+      );
+    }),
+  15000,
+);
+it.skipIf(!process.env.TEST_DATABASE_URL)(
   "recovers exhausted jobs and reuses verified AI lines across restarts",
   () =>
     isolatedDatabase(async (db) => {
