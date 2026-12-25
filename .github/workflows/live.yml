@@ -31,6 +31,22 @@ jobs:
       - name: Recalculate sequence and latency checks from raw samples
         if: always() && hashFiles('test-results/report.json') != ''
         run: node scripts/check-evidence.mjs
+      - name: Check persisted AI commentary for all 100 steady deliveries
+        if: always() && hashFiles('test-results/report.json') != ''
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync} from "node:fs";
+          import assert from "node:assert/strict";
+          const {origin,baseline,steadyBalls}=JSON.parse(readFileSync("test-results/report.json","utf8"));
+          const r=await fetch(origin+"/api/matches/demo/balls?since="+baseline);
+          assert.ok(r.ok);
+          const {balls}=await r.json();
+          const measured=balls.slice(0,steadyBalls);
+          assert.equal(measured.length,steadyBalls);
+          const missing=measured.filter(b=>b.source!=="ai"||!b.commentary?.trim());
+          console.log("Missing AI commentary",missing.map(b=>b.seq));
+          assert.equal(missing.length,0);
+          JS
       - name: Publish measurements
         if: always()
         run: |
