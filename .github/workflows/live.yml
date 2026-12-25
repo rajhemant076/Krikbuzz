@@ -1,6 +1,12 @@
 name: Public 50-client acceptance
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Public deployment to verify
+        type: choice
+        options: [render, oracle]
+        default: render
   push:
     branches: [main]
     paths: ['.github/workflows/live.yml']
@@ -9,6 +15,9 @@ permissions:
 concurrency: public-live-test
 jobs:
   measure:
+    env:
+      ORACLE_URL: ${{ vars.ORACLE_LIVE_URL }}
+      TARGET: ${{ inputs.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -17,17 +26,25 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --omit=dev --ignore-scripts
+      - name: Select the configured public deployment
+        run: |
+          base=https://krikbuzz-live-vtsz.onrender.com
+          if [[ "$TARGET" == oracle ]]; then
+            [[ "$ORACLE_URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo 'Configure ORACLE_LIVE_URL as an HTTPS origin'; exit 1; }
+            base="$ORACLE_URL"
+          fi
+          echo "LIVE_BASE=$base" >> "$GITHUB_ENV"
       - name: Allow the concurrent Render rollout to settle
         if: github.event_name == 'push'
         run: sleep 90
       - name: Verify the public PWA release before measurement
         run: |
-          base=https://krikbuzz-live-vtsz.onrender.com
+          base="$LIVE_BASE"
           curl --retry 10 --retry-delay 5 --retry-all-errors -fsS "$base/sw.js" -o "$RUNNER_TEMP/sw.js"
           grep -q 'krikbuzz-shell-' "$RUNNER_TEMP/sw.js"
           curl -fsS "$base/manifest.webmanifest" | jq -e '.display == "standalone" and (.icons | length >= 2)'
       - name: Measure 50 clients for 100 balls and reconnect 10
-        run: npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
+        run: npm run test:live -- --url "$LIVE_BASE" --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
       - name: Recalculate sequence and latency checks from raw samples
         if: always() && hashFiles('test-results/report.json') != ''
         run: node scripts/check-evidence.mjs
