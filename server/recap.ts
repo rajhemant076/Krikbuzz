@@ -51,11 +51,16 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
     s.wickets +
     " after " +
     overs(s.legalBalls) +
-    " overs.";
+    (s.legalBalls === 6 ? " over." : " overs.");
   const highlights = [
     batter + " scored " + runs + (runs === 1 ? " run." : " runs."),
     "Over " + over + " yielded " + total + (total === 1 ? " run." : " runs."),
-    "Boundaries · " + fours + " fours and " + sixes + " sixes.",
+    "Boundaries · " +
+      fours +
+      (fours === 1 ? " four" : " fours") +
+      " and " +
+      sixes +
+      (sixes === 1 ? " six." : " sixes."),
     "Extras contributed " + extras + (extras === 1 ? " run." : " runs."),
     dots +
       (dots === 1 ? " legal delivery" : " legal deliveries") +
