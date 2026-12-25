@@ -200,11 +200,12 @@ Estimates are focused solo developer days, assuming familiarity with TypeScript 
 
 **Goal** Deliver one demonstrable bonus that reuses reconnect work.
 
-1. Add a web manifest, service worker for the app shell and IndexedDB for the last public scorecard, recent balls and matching cursor. Exclude auth, chat, ask and mutations from caches.
+1. Add a web manifest, service worker for the app shell and a bounded local storage snapshot for the last public scorecard, recent balls and matching cursor. Exclude auth, chat, ask and mutations from caches.
 2. Show last updated time and offline status. Disable writes while disconnected. Restore from the cached sequence on reconnect.
 3. Load online, close the app, enter airplane mode, reopen, verify the score, reconnect and compare with the server. Test cache upgrades. Repeat regression tests, update documentation, record a short demo and tag the final release.
 
-**Tools and skills** PWA caching, IndexedDB, browser network tools and a physical phone.  
+**Tools and skills** PWA caching, local storage, browser network tools and a physical phone.
+
 **Dependencies and risks** Phase 7. An outdated service worker may hide an update. Version caches and test a fresh install.  
 **Deliverable** Offline-capable public scorecard and final submission.  
 **Done** ☐ offline cold reopen works after an online visit ☐ stale data clearly marked ☐ no private responses cached ☐ reconnect catches up ☐ final live URL verified

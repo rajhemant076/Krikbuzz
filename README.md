@@ -2,7 +2,17 @@
 
 [Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
 
-The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state and every delivery. The client saves the score, the latest 12 deliveries and the matching contiguous sequence together in session storage.
+The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state and every delivery. The client saves the public score, up to 12 recent deliveries and their contiguous sequence together in local storage.
+
+## Offline scorecard
+
+1. Open the [live app](https://krikbuzz-live-vtsz.onrender.com) online. Wait for a delivery and **Offline scorecard enabled** near the footer.
+2. Use **Install app** when offered, the browser install menu, or Safari's Share → Add to Home Screen. Open the installed app online once so its browser profile has a saved score.
+3. Close the app, switch on airplane mode and reopen it. Check the saved score, legal deliveries, recording time and sequence. Restore connectivity to replay missed balls before resuming live updates.
+
+The production build creates a versioned service worker for public assets only. It never caches API responses, tokens, chat or private predictions. Signing out or refreshing clears the in-memory account session. Clearing site data removes the offline score. Updates take effect after closing older tabs. Use HTTPS or localhost. Run `node scripts/offline.mjs https://krikbuzz-live-vtsz.onrender.com` with Playwright installed to exercise a full browser restart and reconnect.
+
+The public site still uses [Render Free](https://render.com/docs/free), which can suspend simulation after inactivity. The [Oracle VM deployment guide](deploy/README.md) covers a separate continuously running setup, backups and a 16-minute idle cadence check. The VM configuration does not migrate the live database or provision resources.
 
 [Phase 7 dual-hub benchmark](docs/evidence/phase7-hosted.json) · [Phase 6 walkthrough and architecture](docs/phase6.md)
 
@@ -111,16 +121,17 @@ Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL de
 
 - Fan chat accepts 1–400 characters. A per-user rolling window allows five valid attempts across tabs in ten seconds. Excess requests return 429. Explicit abuse or a blocking model verdict returns 422. Missing, invalid or timed-out moderation returns 503 and nothing is published. Approved messages are sent only to the room for that match. Reconnects receive up to 40 recent messages. Clients merge by message ID.
 - Ask accepts up to 280 characters and 15 questions per account per minute. The server recognizes a bounded set of questions and uses the model for intent classification. Names, numbers and ties come from saved deliveries through X-Answer-Seq. The model never writes SQL or provides the final statistics. Top scorers and boundary counts default to this game. Scores, wickets, run rate, over totals and the last ball default to this innings. Unsupported questions receive a refusal. Common questions can still be answered without a provider.
-- Each new delivery carries a factual fallback line. A database job is inserted in the ball transaction. The worker runs after commit and validates commentary against the ball outcome. Cached choices reuse only anonymized templates, with names inserted for each delivery. A single line is shown per ball. Only model-backed lines carry the AI badge. The worker makes up to three attempts. Outages leave the fallback visible. History includes the latest line.
+- Each delivery starts with a factual line. A job inserted in the ball transaction runs asynchronously after commit. Validated AI templates persist across restarts and workers. The server fills placeholders from delivery data and shows the AI badge only for model-backed lines. Unfinished commentary jobs retry with per-job backoff capped at five minutes. Migration 008 also queues historical deliveries with event data. A provider outage can delay AI coverage. Only recent replacements are broadcast.
+- Ask uses a bounded cricket vocabulary to reject unknown names and unsupported innings before model classification. Unrecognized phrasing may receive a refusal. No answer uses a number supplied by the language model.
 - WebSocket frames of type chat, chat_history, commentary and leaderboard never advance the ball cursor. The commentary frame uses ballSeq to identify the line to replace.
 
 The two-browser test in scripts/accounts.mjs uses an isolated database and a test-only Groq response fixture. Production starts without this fixture. Run the integration tests with TEST_DATABASE_URL and check live model behavior separately after deploying.
 
 ## Predictions and leaderboard
 
-Sign in as a fan, choose a runs range for the indicated over and press **Lock prediction**. Your submission is final. The demo uses one-based innings and over numbers. The next target follows the last over that started, including when the latest delivery was a wide or no-ball. Once the sixth legal ball is delivered, the target remains available until its first delivery. The final over has no following over in the same innings. Between innings the first over of the chase is available. New games reset standings and preserve historical rows.
+Sign in as a fan, choose a runs range for the indicated over and press **Lock prediction**. Your submission is final. Innings and overs are one-based. The first delivery locks the over even if it is a wide or no-ball. The final over opens predictions for the first over of the next innings or game. Early finishes open that window immediately. The next game is labelled explicitly and does not affect the current standings.
 
-Both writers lock the same match row. The server rechecks the latest committed delivery and then inserts under a unique match/game/innings/over/user constraint. HTTP 409 indicates an unavailable over, duplicate pick or stale optional X-Game-No header. The browser sends this header to guard against old forms after a loop. Without it the current game at acceptance applies.
+Both writers lock the same match row. The server rechecks the latest committed delivery and then inserts under a unique match/game/innings/over/user constraint. HTTP 409 indicates an unavailable over, duplicate pick or stale optional X-Game-No header. The browser sends the target game number in this header. Without it the server derives the target game under the lock.
 
 The sixth legal delivery settles pending picks in the delivery transaction. The sum includes extras. The buckets are 0-5, 6-10 and 11+. Exact picks earn 10, adjacent picks earn 3, and opposite picks earn 0. Incomplete and unplayed overs are void. Ranks use the sum across both innings with shared positions on ties. A separate WebSocket message with type `leaderboard`, gameNo and public rows updates standings. It never advances the delivery cursor or contains private picks.
 
