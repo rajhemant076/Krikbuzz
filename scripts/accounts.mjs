@@ -213,7 +213,38 @@ try {
         assert.equal(await recap.getByRole("listitem").count(), 3);
       }
       console.log("Both viewers received three AI highlights");
+      // Pause only this disposable test match inside the last over of the chase.
+      for (let i = 0; i < 65; i++) {
+        const {
+          rows: [m],
+        } = await pool.query(
+          "SELECT innings,state,overs_limit FROM " + schema + ".matches",
+        );
+        if (
+          m.innings === 2 &&
+          (m.state.end || m.state.legalBalls > (m.overs_limit - 1) * 6)
+        )
+          break;
+        await pool.query("UPDATE " + schema + ".matches SET next_due=now()");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      await pool.query(
+        "UPDATE " +
+          schema +
+          ".matches SET next_due=now()+interval '120 seconds'",
+      );
+      await page
+        .getByText(/Next game \d+/)
+        .first()
+        .waitFor();
+      await page.getByRole("button", { name: "11+", exact: true }).click();
+      await page.getByRole("button", { name: "Lock prediction" }).click();
+      await page.getByText(/Pick saved · 11\+/).waitFor();
       await guest.close();
+    }
+    if (action === "login") {
+      await page.getByText(/Pick saved · 11\+/).waitFor();
+      console.log("Next-game opener restored after reload and login");
     }
     await account.click();
     if (action === "admin") {
@@ -223,6 +254,7 @@ try {
     await button("Sign out").click();
     await dialog.waitFor({ state: "hidden" });
     console.log(action, "passed");
+    if (action === "register") await page.reload();
   }
 } catch (error) {
   if (process.env.GITHUB_ACTIONS && error instanceof Error) {

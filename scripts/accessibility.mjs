@@ -52,6 +52,45 @@ try {
     await button("Pause feed").waitFor();
     await page.evaluate(() => document.fonts.ready);
     await audit("feed");
+    // Inspect Chromium's accessibility tree, including the visually hidden live text.
+    const cdp = await page.context().newCDPSession(page);
+    const tree = async () =>
+      (await cdp.send("Accessibility.getFullAXTree")).nodes;
+    const readScore = async () => {
+      const nodes = await tree();
+      const region = nodes.find(
+        (n) =>
+          !n.ignored &&
+          n.properties?.some(
+            (p) => p.name === "live" && p.value.value === "polite",
+          ) &&
+          n.childIds?.some((id) =>
+            nodes.some(
+              (child) =>
+                child.nodeId === id &&
+                child.name?.value?.includes("legal balls"),
+            ),
+          ),
+      );
+      assert.ok(
+        region?.properties.some(
+          (p) => p.name === "atomic" && p.value.value === true,
+        ),
+        "Missing atomic score announcement",
+      );
+      const text = region.childIds
+        .map((id) => nodes.find((n) => n.nodeId === id)?.name?.value)
+        .join("");
+      assert.match(text, /\d+ runs for \d+ wickets after \d+ legal balls/);
+      return text;
+    };
+    const firstScore = await readScore();
+    await page.waitForFunction(
+      (old) => document.querySelector(".hero [aria-live]")?.textContent !== old,
+      firstScore,
+    );
+    assert.notEqual(await readScore(), firstScore);
+    console.log("Accessible score updates passed", width);
     if (width === 768) {
       await page.close();
       continue;
@@ -71,6 +110,23 @@ try {
     await button("Resume feed").press("Space");
     const toggle = page.getByRole("checkbox");
     await toggle.press("Space");
+    const muted = await tree();
+    assert.ok(
+      !muted.some(
+        (n) =>
+          n.properties?.some(
+            (p) => p.name === "live" && p.value.value === "polite",
+          ) &&
+          n.childIds?.some((id) =>
+            muted.some(
+              (child) =>
+                child.nodeId === id &&
+                child.name?.value?.includes("legal balls"),
+            ),
+          ),
+      ),
+      "Unexpected score announcement",
+    );
     assert.equal(
       await page.locator(".hero [aria-live]").getAttribute("aria-live"),
       "off",
