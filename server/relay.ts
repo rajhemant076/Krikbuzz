@@ -8,6 +8,7 @@ import { recapSchema } from "../shared/recap.js";
 const envelope = z.object({
   origin: z.string(),
   match: z.string(),
+  publishedAtMs: z.int().positive().optional(),
   event: z.discriminatedUnion("type", [
     deliverySchema,
     recapSchema,
@@ -23,7 +24,9 @@ const envelope = z.object({
 });
 export type Broadcast = z.infer<typeof envelope>["event"];
 
-export function relay(receive: (id: string, event: Broadcast) => void) {
+export function relay(
+  receive: (id: string, event: Broadcast, publishedAtMs?: number) => void,
+) {
   const origin = randomUUID();
   const url = process.env.REDIS_URL;
   const channel = process.env.REDIS_CHANNEL || "krikbuzz:v1";
@@ -68,7 +71,8 @@ export function relay(receive: (id: string, event: Broadcast) => void) {
     if (topic !== channel) return;
     try {
       const packet = envelope.parse(JSON.parse(data));
-      if (packet.origin !== origin) receive(packet.match, packet.event);
+      if (packet.origin !== origin)
+        receive(packet.match, packet.event, packet.publishedAtMs);
     } catch {
       console.warn("Invalid relay message");
     }
@@ -76,10 +80,13 @@ export function relay(receive: (id: string, event: Broadcast) => void) {
   return {
     origin,
     state: () => (listening && pub.status === "ready" ? "redis" : "recovering"),
-    send(match: string, event: Broadcast) {
+    send(match: string, event: Broadcast, publishedAtMs?: number) {
       if (pub.status === "ready")
         void pub
-          .publish(channel, JSON.stringify({ origin, match, event }))
+          .publish(
+            channel,
+            JSON.stringify({ origin, match, event, publishedAtMs }),
+          )
           .catch(() => console.warn("Redis publish failed"));
     },
     close() {

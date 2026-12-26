@@ -9,20 +9,40 @@ import type { ChatMessage, SideEvent } from "../shared/chat.js";
 import { relay, type Broadcast } from "./relay.js";
 import { cursor } from "../shared/contract.js";
 type Store = ReturnType<typeof repository>;
+type Dispatch = {
+  publishedAtMs?: number;
+  hubAtMs: number;
+  path: "local" | "redis" | "history";
+};
 type Peer = {
   match: string;
   alive: boolean;
-  advance: (seq: number, frame?: string) => void;
+  advance: (seq: number, frame?: string, dispatch?: Dispatch) => void;
 };
 
 // A moving high-water mark replaces an unbounded per-socket replay queue.
 // Only one reader per peer may advance the contiguous cursor.
-function peer(ws: WebSocket, match: string, since: number, store: Store): Peer {
+function peer(
+  ws: WebSocket,
+  match: string,
+  since: number,
+  history: Store["history"],
+  timed: boolean,
+): Peer {
   let last = since,
     target = since,
     reading = false;
-  function write(seq: number, frame: string) {
+  function write(seq: number, frame: string, dispatch: Dispatch) {
     if (seq !== last + 1) throw Error("Non-contiguous history");
+    // Same send path for all peers. Only opt-in probes receive additive timing metadata.
+    if (timed) {
+      const timing = {
+        ...dispatch,
+        bufferedBytes: ws.bufferedAmount,
+        enqueueAtMs: Date.now(),
+      };
+      frame = frame.slice(0, -1) + ',"timing":' + JSON.stringify(timing) + "}";
+    }
     ws.send(frame);
     last = seq;
   }
@@ -30,7 +50,8 @@ function peer(ws: WebSocket, match: string, since: number, store: Store): Peer {
     reading = true;
     try {
       while (last < target && ws.readyState === WebSocket.OPEN) {
-        const rows = await store.history(match, last, 128);
+        const rows = await history(match, last, 128);
+        const dispatch: Dispatch = { path: "history", hubAtMs: Date.now() };
         if (!rows.length) throw Error("Missing committed delivery");
         for (const row of rows) {
           if (row.seq > target) break;
@@ -43,7 +64,7 @@ function peer(ws: WebSocket, match: string, since: number, store: Store): Peer {
             await delay(25);
           }
           if (ws.readyState !== WebSocket.OPEN) return;
-          write(row.seq, JSON.stringify(row));
+          write(row.seq, JSON.stringify(row), dispatch);
         }
       }
     } catch {
@@ -55,12 +76,17 @@ function peer(ws: WebSocket, match: string, since: number, store: Store): Peer {
   return {
     match,
     alive: true,
-    advance(seq, frame) {
+    advance(seq, frame, dispatch) {
       if (seq <= last || ws.readyState !== WebSocket.OPEN) return;
       target = Math.max(target, seq);
       if (reading) return;
-      if (frame && seq === last + 1 && ws.bufferedAmount < 256 * 1024)
-        write(seq, frame);
+      if (
+        frame &&
+        dispatch &&
+        seq === last + 1 &&
+        ws.bufferedAmount < 256 * 1024
+      )
+        write(seq, frame, dispatch);
       else void drain();
     },
   };
@@ -76,13 +102,32 @@ export function liveHub(
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const peers = new Map<WebSocket, Peer>();
+  // Connections at the same cursor share a single in-flight database read.
+  // Never retain settled pages: later reads must include newly committed balls.
+  const inflight = new Map<string, ReturnType<Store["history"]>>();
+  const history: Store["history"] = (match, after, limit) => {
+    const key = JSON.stringify([match, after, limit]);
+    const pending = inflight.get(key);
+    if (pending) return pending;
+    const read = store
+      .history(match, after, limit)
+      .finally(() => inflight.delete(key));
+    inflight.set(key, read);
+    return read;
+  };
   const bus = relay(deliver);
-  function deliver(id: string, event: Broadcast) {
+  function deliver(
+    id: string,
+    event: Broadcast,
+    publishedAtMs?: number,
+    path: Dispatch["path"] = "redis",
+  ) {
     if (event.type === "refresh") return void refreshBoard(id, event.gameNo);
     if (event.type === "ball") {
+      const dispatch: Dispatch = { publishedAtMs, hubAtMs: Date.now(), path };
       const frame = JSON.stringify(event);
       for (const p of peers.values())
-        if (p.match === id) p.advance(event.seq, frame);
+        if (p.match === id) p.advance(event.seq, frame, dispatch);
       if (completed(event) || event.scoreAfter.end)
         void refreshBoard(id, event.gameNo);
       return;
@@ -145,8 +190,10 @@ export function liveHub(
     bus.send(id, event);
   }
   const off = demo?.subscribe((ball) => {
-    deliver("demo", ball);
-    bus.send("demo", ball);
+    const publishedAtMs = Date.now();
+    // Start the asynchronous peer notification before iterating local sockets.
+    bus.send("demo", ball, publishedAtMs);
+    deliver("demo", ball, publishedAtMs, "local");
   });
   server.on("upgrade", async (req, socket, head) => {
     socket.on("error", () => socket.destroy());
@@ -163,7 +210,13 @@ export function liveHub(
       if (since.data > match.lastSeq) return reject("409 Conflict");
       boundaries.set(req, match.lastSeq);
       sockets.handleUpgrade(req, socket, head, (ws) => {
-        const p = peer(ws, id, since.data, store);
+        const p = peer(
+          ws,
+          id,
+          since.data,
+          history,
+          req.headers["x-delivery-timing"] === "1",
+        );
         peers.set(ws, p);
         ws.once("close", () => peers.delete(ws));
         ws.on("error", () => ws.terminate());
@@ -206,7 +259,7 @@ export function liveHub(
     } finally {
       checking = false;
     }
-  }, 400);
+  }, 250);
   const heartbeat = setInterval(() => {
     for (const [ws, p] of peers) {
       if (!p.alive) {

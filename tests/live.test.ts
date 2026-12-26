@@ -8,6 +8,87 @@ import { generate, initial } from "../server/cricket.js";
 import type { Delivery } from "../shared/cricket.js";
 import { matchSchema } from "../shared/contract.js";
 import fixture from "./fixtures.json";
+it("shares replay reads and sends timing only on opted-in connections", async () => {
+  const server = createServer();
+  let notify!: (ball: Delivery) => void;
+  let reads = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = generate(initial(), 5, 1, () => 0.5);
+  const second = generate(first.scoreAfter, 5, 2, () => 0.5);
+  const hub = liveHub(
+    server,
+    {
+      matches: async () => [
+        { ...matchSchema.parse(fixture.match), id: "demo", lastSeq: 1 },
+      ],
+      history: async () => {
+        reads++;
+        await gate;
+        return [first];
+      },
+    },
+    {
+      subscribe(fn) {
+        notify = fn;
+        return () => true;
+      },
+    },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url =
+    "ws://127.0.0.1:" +
+    (server.address() as AddressInfo).port +
+    "/ws?matchId=demo&since=0";
+  const connections = Array.from(
+    { length: 8 },
+    (_, i) =>
+      new WebSocket(url, {
+        headers: i === 0 ? { "X-Delivery-Timing": "1" } : {},
+      }),
+  );
+  const frames: unknown[][] = connections.map(() => []);
+  try {
+    await Promise.all(
+      connections.map((ws, i) => {
+        ws.on("message", (data) => frames[i].push(JSON.parse(data.toString())));
+        return once(ws, "open");
+      }),
+    );
+    expect(reads).toBe(1);
+    release();
+    await expect
+      .poll(() => frames.every((list) => list.length === 1))
+      .toBe(true);
+    notify(second);
+    await expect
+      .poll(() => frames.every((list) => list.length === 2))
+      .toBe(true);
+    expect(frames[0]).toMatchObject([
+      { seq: 1, timing: { path: "history" } },
+      {
+        seq: 2,
+        timing: {
+          path: "local",
+          publishedAtMs: expect.any(Number),
+          hubAtMs: expect.any(Number),
+          enqueueAtMs: expect.any(Number),
+          bufferedBytes: 0,
+        },
+      },
+    ]);
+    for (const normal of frames.slice(1))
+      expect(normal).toEqual([first, second]);
+  } finally {
+    release();
+    connections.forEach((ws) => ws.terminate());
+    hub.close();
+    server.close();
+  }
+});
 it("serializes racing replay, ignores duplicates, repairs skipped and silent commits and isolates rooms", async () => {
   const server = createServer();
   let notify!: (b: Delivery) => void;
