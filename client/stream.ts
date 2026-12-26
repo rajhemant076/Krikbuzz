@@ -121,14 +121,17 @@ export function stream(
         since: String(snapshot!.match.lastSeq),
       }).toString();
       socket = new WebSocket(url);
-      // One read after a missed demo beat. HTTP and WS use the same cursor;
+      // Start recovery early enough to allow a slow HTTP round trip.
+      // HTTP and WS use the same cursor;
       // only an actual socket frame may extend the socket silence deadline.
       // A delayed frame shouldn't postpone the next recovery by the same
       // amount. Subtract only excess delay relative to recent arrivals on
       // this connection. A fixed difference between the clocks cancels out.
       const offsets: number[] = [];
+      let recovery: AbortController | undefined;
       const armRescue = (ball?: Delivery) => {
         clearTimeout(rescue);
+        recovery?.abort();
         let excess = 0;
         if (ball && ball.seq > m.lastSeq) {
           const offset = performance.now() - ball.createdAtMs;
@@ -136,27 +139,43 @@ export function stream(
           if (offsets.length > 12) offsets.shift();
           excess = offset - Math.min(...offsets);
         }
-        rescue = window.setTimeout(
-          async () => {
-            if (id !== round || !snapshot || !navigator.onLine) return;
-            try {
-              const response = await fetch(
-                "/api/matches/demo/balls?since=" + snapshot.match.lastSeq,
-                options,
-              );
-              if (!response.ok) return;
-              const rows = deliverySchema
-                .array()
-                .parse((await response.json()).balls);
-              for (const b of rows) {
-                if (id !== round) return;
-                accept(b);
-              }
-            } catch {
-              // The WebSocket watchdog remains responsible for reconnects.
+        const recover = async (retryEmpty: boolean) => {
+          if (id !== round || !snapshot || !navigator.onLine) return;
+          const since = snapshot.match.lastSeq;
+          const controller = (recovery = new AbortController());
+          try {
+            const response = await fetch(
+              "/api/matches/demo/balls?since=" + since,
+              {
+                ...options,
+                signal: AbortSignal.any([options.signal, controller.signal]),
+              },
+            );
+            if (!response.ok) return;
+            const rows = deliverySchema
+              .array()
+              .parse((await response.json()).balls);
+            if (id !== round || controller.signal.aborted) return;
+            // The first read can race a delayed commit. Retry only once
+            // while the cursor is unchanged, then leave it to the watchdog.
+            if (
+              !rows.length &&
+              retryEmpty &&
+              snapshot.match.lastSeq === since
+            ) {
+              rescue = window.setTimeout(() => void recover(false), 250);
             }
-          },
-          Math.max(250, 2450 - excess) + Math.random() * 100,
+            for (const b of rows) {
+              if (id !== round) return;
+              accept(b);
+            }
+          } catch {
+            // The WebSocket watchdog remains responsible for reconnects.
+          }
+        };
+        rescue = window.setTimeout(
+          () => void recover(true),
+          Math.max(250, 2200 - excess) + Math.random() * 75,
         );
       };
       const progress = () => {

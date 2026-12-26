@@ -35,9 +35,11 @@ it.each([false, true])(
       .fn()
       .mockResolvedValueOnce(Response.json([fixture.match]))
       .mockResolvedValueOnce(Response.json({ balls: [] }))
-      .mockResolvedValueOnce(
-        Response.json({ balls: delayed ? [] : [two, three] }),
-      )
+      .mockImplementationOnce(async () => {
+        if (!delayed) await new Promise((resolve) => setTimeout(resolve, 550));
+        return Response.json({ balls: delayed ? [] : [two, three] });
+      })
+      .mockResolvedValueOnce(Response.json({ balls: [] }))
       .mockResolvedValueOnce(Response.json({ balls: delayed ? [three] : [] }))
       .mockResolvedValueOnce(Response.json({ balls: [] }));
     vi.stubGlobal("fetch", reads);
@@ -58,9 +60,15 @@ it.each([false, true])(
         await vi.advanceTimersByTimeAsync(3500);
         receive({ ...two, createdAtMs: one.createdAtMs + 2000 });
       }
-      await vi.advanceTimersByTimeAsync(delayed ? 900 : 2400);
-      expect(reads).toHaveBeenCalledTimes(delayed ? 3 : 2);
+      await vi.advanceTimersByTimeAsync(delayed ? 650 : 2150);
+      expect(reads).toHaveBeenCalledTimes(delayed ? 4 : 2);
       await vi.advanceTimersByTimeAsync(200);
+      if (!delayed) {
+        // A 550 ms fallback used to miss the 3,000 ms deadline. With
+        // 100 ms first-frame transit, the new deadline is still met.
+        expect(seen).toEqual([0, 1]);
+        await vi.advanceTimersByTimeAsync(500);
+      }
       expect(reads.mock.calls.at(-1)?.[0]).toBe(
         "/api/matches/demo/balls?since=" + (delayed ? 2 : 1),
       );
