@@ -1,5 +1,28 @@
 import assert from "node:assert/strict";
 
+// Compare the same balls across runners without synchronizing their clocks.
+// Within a sequence, subtract each send checkpoint before taking the range.
+export function pathSpread(samples, baseline, length, clients, high) {
+  const groups = Object.groupBy(samples, (s) => s.seq);
+  const worstUpperMs = [];
+  const spreadMs = [];
+  let laggingPeers = 0;
+  for (let i = 1; i <= length; i++) {
+    const rows = groups[baseline + i];
+    assert.equal(rows?.length, clients);
+    assert.equal(new Set(rows.map((s) => s.id)).size, clients);
+    assert.ok(rows.every((s) => !s.replay && s.created === rows[0].created));
+    const offsets = rows.map((s) => s.received - s.timing.enqueueAtMs);
+    const first = Math.min(...offsets);
+    laggingPeers += offsets.filter((t) => t - first >= 1000).length;
+    spreadMs.push(Math.max(...offsets) - first);
+    worstUpperMs.push(
+      Math.max(...rows.map((s) => s.received + high - s.created)),
+    );
+  }
+  return { worstUpperMs, spreadMs, laggingPeers };
+}
+
 // All server-side stamps come from the same host. Only cross-clock differences
 // use the offset bounds. History reads can win the race with Redis publication.
 export function diagnostics(samples, bounds, stalls) {

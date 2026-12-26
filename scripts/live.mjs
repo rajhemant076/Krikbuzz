@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { diagnostics } from "./timing.mjs";
+import { diagnostics, pathSpread } from "./timing.mjs";
 const { values: opts } = parseArgs({
   options: {
     url: { type: "string" },
@@ -291,7 +291,10 @@ try {
     worstReplayMs: Math.max(...recoveries.map((r) => r.durationMs)),
     sequenceErrors: 0,
     ...(opts.timing
-      ? { diagnostics: diagnostics(live, [low, high], stalls) }
+      ? {
+          diagnostics: diagnostics(live, [low, high], stalls),
+          steadyPaths: pathSpread(live, baseline, length, n, high),
+        }
       : {}),
   };
   console.log(JSON.stringify(report, null, 2));

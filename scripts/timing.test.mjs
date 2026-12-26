@@ -1,6 +1,31 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { diagnostics } from "./timing.mjs";
+import { diagnostics, pathSpread } from "./timing.mjs";
+
+test("path spread cancels fixed clock skew and staggered dispatch, retaining deadline misses", () => {
+  const a = {
+    seq: 8,
+    id: 1,
+    created: 100,
+    received: 5200,
+    timing: { enqueueAtMs: 110 },
+  };
+  const b = { ...a, id: 2, received: 6220, timing: { enqueueAtMs: 130 } };
+  const expected = { worstUpperMs: [1120], spreadMs: [1000], laggingPeers: 1 };
+  assert.deepEqual(pathSpread([a, b], 7, 1, 2, -5000), expected);
+  assert.deepEqual(
+    pathSpread(
+      [a, b].map((s) => ({ ...s, received: s.received - 5000 })),
+      7,
+      1,
+      2,
+      0,
+    ),
+    expected,
+  );
+  assert.throws(() => pathSpread([a, a], 7, 1, 2, 0));
+  assert.throws(() => pathSpread([b], 7, 1, 2, 0));
+});
 
 test("separates Redis, repair and receiver delays without discounting late samples", () => {
   const rows = [

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { diagnostics } from "./timing.mjs";
+import { diagnostics, pathSpread } from "./timing.mjs";
 import { readFileSync, existsSync } from "node:fs";
 
 const prefix = process.argv[2];
@@ -92,6 +92,17 @@ if (report.diagnostics) {
     diagnostics(live, [low, high], raw.stalls),
     report.diagnostics,
   );
+  if (report.steadyPaths)
+    assert.deepEqual(
+      pathSpread(
+        live,
+        report.baseline,
+        report.steadyBalls,
+        report.clients,
+        high,
+      ),
+      report.steadyPaths,
+    );
 }
 console.log(
   "Verified",
