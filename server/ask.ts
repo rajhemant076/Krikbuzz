@@ -141,7 +141,9 @@ function resolveQuestion(q: string, m: Match) {
     !second &&
     !current &&
     !/\bteam\b/.test(q) &&
-    (leader || counts.length > 0);
+    (leader ||
+      counts.length > 0 ||
+      (intent === "wickets" && /\b(match|game)\b/.test(q)));
   return {
     intent,
     innings,
@@ -168,7 +170,7 @@ export async function answer(
       /\b(?:leading|top|highest scoring) (?:batter|batsman)\b/g,
       "top scorer",
     )
-    .replace(/\bprevious over\b/g, "last over");
+    .replace(/\b(previous|latest) over\b/g, "last over");
   if (
     !m.lastSeq ||
     !m.gameNo ||
@@ -278,10 +280,13 @@ export async function answer(
         overs(state.legalBalls) +
         (state.legalBalls === 6 ? " over" : " overs");
       break;
-    case "wickets":
-      fact =
-        state.wickets + " wicket" + (state.wickets === 1 ? "" : "s") + " lost";
+    case "wickets": {
+      // The scoreboard resets between innings. Count dismissals within
+      // the resolved scope and never sum cumulative scoreboard values.
+      const wickets = balls.filter((b) => b.wicket).length;
+      fact = wickets + " wicket" + (wickets === 1 ? "" : "s") + " lost";
       break;
+    }
     case "required": {
       const remaining = m.oversLimit * 6 - state.legalBalls;
       if (

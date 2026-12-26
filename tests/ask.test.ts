@@ -4,6 +4,100 @@ import { isolatedDatabase } from "./database.js";
 import { repository } from "../server/db.js";
 import { advance } from "../server/simulator.js";
 import type { Model } from "../server/ai.js";
+
+it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "distinguishes latest completed over, current over, match wickets and innings wickets",
+  () =>
+    isolatedDatabase(async (db) => {
+      await db.query("UPDATE matches SET overs_limit=3");
+      const play = async (...rolls: number[]) => {
+        for (const roll of rolls) {
+          await db.query("UPDATE matches SET next_due=now()");
+          await advance(db, () => roll);
+        }
+        return (await repository(db).matches())[0];
+      };
+      const offline: Model = async () => {
+        throw Error("offline");
+      };
+      const first = await play(0.1);
+      const partial = await play(
+        ...Array(4).fill(0.1),
+        ...Array(13).fill(0.99),
+        0.1,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.79,
+        ...Array(6).fill(0.2),
+        0,
+        0.9,
+      );
+      const chase = await play(0.5, 0.5, 0.5, 0.2, 0.2);
+      expect(chase).toMatchObject({
+        innings: 2,
+        runs: 35,
+        wickets: 1,
+        legalBalls: 18,
+      });
+      await play(0.1); // A new game cannot affect a pinned answer.
+      for (const [question, intent, expected] of [
+        [
+          "How many runs in the latest over?",
+          "over",
+          "Over 3 — 8 runs including extras.",
+        ],
+        [
+          "How many runs in the last over?",
+          "over",
+          "Over 3 — 8 runs including extras.",
+        ],
+        [
+          "How many wickets in this match?",
+          "wickets",
+          "This game · 6 wickets lost.",
+        ],
+        [
+          "How many wickets in the game?",
+          "wickets",
+          "This game · 6 wickets lost.",
+        ],
+        [
+          "Wickets in this innings?",
+          "wickets",
+          "Australia · innings 2 · 1 wicket lost.",
+        ],
+        [
+          "How many wickets has India lost in this match?",
+          "wickets",
+          "India · innings 1 · 5 wickets lost.",
+        ],
+        ["Wickets?", "wickets", "Australia · innings 2 · 1 wicket lost."],
+      ]) {
+        for (const model of [offline, async () => ({ intent })])
+          expect
+            .soft(await answer(db, chase, question, model), question)
+            .toContain(expected);
+      }
+      expect(await answer(db, first, "latest over?", offline)).toBe(refusal);
+      expect(await answer(db, partial, "latest over?", offline)).toContain(
+        "Over 2 — 0 runs",
+      );
+      expect(await answer(db, partial, "current over?", offline)).toContain(
+        "Over 3 — 5 runs including extras (partial)",
+      );
+      expect(
+        await answer(db, chase, "Wickets in the last match?", offline),
+      ).toBe(refusal);
+      expect(
+        await answer(db, chase, "Wickets in this match?", async () => ({
+          intent: "score",
+        })),
+      ).toBe(refusal);
+    }),
+  15000,
+);
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   "keeps team, current innings and top-scorer counts separate during a chase",
   () =>
