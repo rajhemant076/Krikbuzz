@@ -15,6 +15,36 @@ it("adds the actual chase equation, target and over without promising a free hit
 import { generate, initial } from "../server/cricket.js";
 import { advance } from "../server/simulator.js";
 import { isolatedDatabase } from "./database.js";
+it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "grounds delayed over totals, streaks and extras without leaking future balls or previous overs",
+  () =>
+    isolatedDatabase(async (db) => {
+      for (const n of [0.9, 0.999, 0, 0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]) {
+        await db.query("UPDATE matches SET next_due=now()");
+        await advance(db, () => n);
+      }
+      const worker = commentaryWorker(
+        db,
+        async (_, __, data) => ({
+          lines: [(data as { clauses: string[] }).clauses[0]],
+        }),
+        () => {},
+      );
+      worker.run();
+      await worker.stop();
+      const balls = await repository(db).history("demo", 0);
+      expect(balls[0].commentary).not.toContain("Back-to-back");
+      expect(balls[1].commentary).toContain(
+        "Back-to-back boundaries bring 10 runs.",
+      );
+      expect(balls[6].commentary).toContain(
+        "Over 1 ends with 11 runs and 1 wicket.",
+      );
+      expect(balls[7].commentary).not.toContain("in a row");
+      expect(balls[9].commentary).toContain("3 dot balls in a row.");
+    }),
+  15000,
+);
 import { repository } from "../server/db.js";
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   "reconstructs only verified historical templates and replaces the old players and score",

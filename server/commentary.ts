@@ -117,8 +117,28 @@ export function narrator(model: Model, db?: Pool) {
 const openings = ["", "{bowler} to {batter} —", "From {bowler} —"];
 // Context stays outside the reusable template. No score or target can leak
 // from a previous game into this delivery.
-export function matchLine(line: string, b: Delivery, limit: number) {
+type OverBall = Pick<Delivery, "runs" | "batRuns" | "wicket" | "legal">;
+function overNote(over: OverBall[], number: number) {
+  if (over.filter((b) => b.legal).length !== 6) return "";
+  const runs = over.reduce((total, b) => total + b.runs, 0);
+  const wickets = over.filter((b) => b.wicket).length;
+  const result =
+    runs +
+    (runs === 1 ? " run" : " runs") +
+    (wickets
+      ? " and " + wickets + (wickets === 1 ? " wicket" : " wickets")
+      : "");
+  return " Over " + number + " ends with " + result + ".";
+}
+export function matchLine(
+  line: string,
+  b: Delivery,
+  limit: number,
+  previous: OverBall[] = [],
+) {
   const s = b.scoreAfter;
+  const endOver = b.legal && s.legalBalls % 6 === 0;
+  const summary = endOver ? overNote([...previous, b], b.over) : "";
   if (s.end) {
     const base = line
       .replace(
@@ -126,15 +146,15 @@ export function matchLine(line: string, b: Delivery, limit: number) {
         (_, bowler) => (bowler ? "No-ball from " + bowler + "." : ""),
       )
       .trim();
-    if (s.end === "chased") return base + " Target reached!";
+    if (s.end === "chased") return base + summary + " Target reached!";
     if (s.target !== null)
       return (
         base +
+        summary +
         (s.target === s.runs + 1 ? " Match tied." : " The chase falls short.")
       );
-    return base + " Target set at " + (s.runs + 1) + ".";
+    return base + summary + " Target set at " + (s.runs + 1) + ".";
   }
-  const endOver = b.legal && s.legalBalls % 6 === 0;
   if (
     s.target !== null &&
     (b.runs >= 4 || b.wicket || endOver || limit * 6 - s.legalBalls <= 6)
@@ -142,6 +162,7 @@ export function matchLine(line: string, b: Delivery, limit: number) {
     const left = limit * 6 - s.legalBalls;
     return (
       line +
+      summary +
       " " +
       (s.target - s.runs) +
       " needed from " +
@@ -149,7 +170,7 @@ export function matchLine(line: string, b: Delivery, limit: number) {
       (left === 1 ? " ball." : " balls.")
     );
   }
-  if (endOver) return line + " End of over " + b.over + ".";
+  if (endOver) return line + (summary || " End of over " + b.over + ".");
   if (b.extra === "wide" && s.freeHit)
     return line + " The free hit carries over.";
   if (
@@ -158,6 +179,24 @@ export function matchLine(line: string, b: Delivery, limit: number) {
     Math.floor(s.runs / 50) > Math.floor((s.runs - b.runs) / 50)
   )
     return line + " The team reaches " + Math.floor(s.runs / 50) * 50 + ".";
+  const last = previous.at(-1);
+  if (last && last.batRuns >= 4 && b.batRuns >= 4)
+    return (
+      line +
+      " Back-to-back boundaries bring " +
+      (last.batRuns + b.batRuns) +
+      " runs."
+    );
+  if (last?.wicket && b.wicket) return line + " Two wickets in two balls!";
+  if (b.legal && !b.runs && !b.wicket) {
+    let dots = 1;
+    for (let i = previous.length - 1; i >= 0; i--) {
+      const prior = previous[i];
+      if (!prior.legal || prior.wicket || prior.runs) break;
+      dots++;
+    }
+    if (dots >= 3) return line + " " + dots + " dot balls in a row.";
+  }
   return line;
 }
 const closings = [
@@ -196,10 +235,19 @@ export function commentaryWorker(
     await Promise.all(
       rows.map(async (job) => {
         try {
+          // Only already-played deliveries in this over, even on delayed retries.
+          const b = job.event;
+          const { rows: previous } = await db.query<OverBall>(
+            `SELECT runs,wicket,legal,(event->>'batRuns')::int AS "batRuns"
+             FROM balls WHERE match_id=$1 AND event->>'gameNo'=$2
+             AND event->>'innings'=$3 AND event->>'over'=$4 AND seq<$5 ORDER BY seq`,
+            [job.match_id, b.gameNo, b.innings, b.over, b.seq],
+          );
           const line = matchLine(
             await generate(job.event),
             job.event,
             job.overs_limit,
+            previous,
           );
           const updated = await db.query(
             "UPDATE commentary SET line=$3 WHERE match_id=$1 AND seq=$2 AND line IS NULL",
