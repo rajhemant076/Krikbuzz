@@ -96,6 +96,8 @@ function open(c) {
   }));
   c.ready = false;
   ws.on("upgrade", (res) => {
+    c.transport = res.socket;
+    c.decoded = 0;
     c.hub = res.headers["x-hub-id"];
     if (opts.dual && (!c.hub || res.headers["x-fanout"] !== "redis"))
       failures.push("Hub not connected to Redis");
@@ -125,6 +127,7 @@ function open(c) {
   ws.on("message", (frame) => {
     const received = Date.now();
     if (c.ws !== ws) return;
+    c.decoded += frame.length;
     try {
       const b = JSON.parse(frame.toString());
       if (
@@ -161,7 +164,15 @@ function open(c) {
         seq: b.seq,
         created: b.createdAtMs,
         received,
-        ...(opts.timing ? { hub: c.hub, timing: b.timing } : {}),
+        ...(opts.timing
+          ? {
+              hub: c.hub,
+              timing: b.timing,
+              bytesRead: c.transport.bytesRead,
+              decoded: c.decoded,
+              deflate: ws.extensions.includes("permessage-deflate"),
+            }
+          : {}),
         replay: b.seq <= c.boundary,
       });
     } catch (e) {

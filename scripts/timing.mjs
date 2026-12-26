@@ -20,7 +20,31 @@ export function pathSpread(samples, baseline, length, clients, high) {
       Math.max(...rows.map((s) => s.received + high - s.created)),
     );
   }
-  return { worstUpperMs, spreadMs, laggingPeers };
+  const result = { worstUpperMs, spreadMs, laggingPeers };
+  // Compare counters on the same uninterrupted socket, excluding handshakes
+  // and reconnects. Includes side events and possible socket read-ahead.
+  const first = groups[baseline + 1];
+  if (first.some((s) => s.bytesRead !== undefined) && length > 1) {
+    const last = groups[baseline + length];
+    const bytes = { negotiated: 0, read: 0, decoded: 0 };
+    for (const a of first) {
+      const b = last.find((s) => s.id === a.id);
+      assert.ok(b && typeof a.deflate === "boolean" && a.deflate === b.deflate);
+      if (a.deflate) bytes.negotiated++;
+      for (const key of ["bytesRead", "decoded"]) {
+        assert.ok(
+          Number.isSafeInteger(a[key]) &&
+            Number.isSafeInteger(b[key]) &&
+            b[key] >= a[key] &&
+            a[key] >= 0,
+        );
+      }
+      bytes.read += b.bytesRead - a.bytesRead;
+      bytes.decoded += b.decoded - a.decoded;
+    }
+    result.socketBytes = bytes;
+  }
+  return result;
 }
 
 // All server-side stamps come from the same host. Only cross-clock differences

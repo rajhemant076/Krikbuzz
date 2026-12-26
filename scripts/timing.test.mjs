@@ -2,6 +2,32 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { diagnostics, pathSpread } from "./timing.mjs";
 
+test("computes socket counter deltas by peer independently of arrival order", () => {
+  const row = (id, seq, bytesRead, decoded) => ({
+    id,
+    seq,
+    bytesRead,
+    decoded,
+    deflate: id === 1,
+    created: 10,
+    received: 20,
+    timing: { enqueueAtMs: 11 },
+  });
+  const samples = [
+    row(1, 1, 500, 600),
+    row(2, 1, 100, 100),
+    row(2, 2, 200, 190),
+    row(1, 2, 550, 690),
+  ];
+  assert.deepEqual(pathSpread(samples, 0, 2, 2, 0).socketBytes, {
+    negotiated: 1,
+    read: 150,
+    decoded: 180,
+  });
+  samples[2].bytesRead = 90;
+  assert.throws(() => pathSpread(samples, 0, 2, 2, 0));
+});
+
 test("path spread cancels fixed clock skew and staggered dispatch, retaining deadline misses", () => {
   const a = {
     seq: 8,
