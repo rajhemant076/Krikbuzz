@@ -1,5 +1,28 @@
 # Public benchmark evidence
 
+## Phase 13
+
+On December 26, 2026 the [GitHub runner](https://github.com/rajhemant076/Krikbuzz/actions/runs/51971612367) and the local PC measured [the same Render release](https://github.com/rajhemant076/Krikbuzz/commit/f21d0239387407099756639a1847c140fc078325) on two independent network paths. Both used 50 clients split evenly between the same two hubs, 100 steady balls and 10 reconnects. Live counts include deliveries during the recovery exercise. Replays are separate. The strict limit uses the upper clock bound and counts uncertainty as failure.
+
+| Raw evidence | Live receipts | p95 | Maximum | Late or uncertain | Replayed | Sequence errors |
+|---|---:|---:|---:|---:|---:|---:|
+| [GitHub Actions](phase13-hosted.json) | 5,700 | 207 ms | 399 ms | 0 | 50 | 0 |
+| [PC](phase13-local.json) | 5,741 | 399 ms | 2,675 ms | 19 | 59 | 0 |
+
+**The PC failed the deadline.** Eleven receipts took at least a second after the send checkpoint even at the lower clock bound. Eight were uncertain. The 19 exceptions affected 12 sockets. Both runners saw at most 205 ms from creation to the send checkpoint and zero queued bytes at that point. The longest PC event-loop stall was 59 ms.
+
+**Matched comparison.** The steady windows shared sequences 18,701–18,792. All 50 clients met the target on both paths for 81 of 92 balls. For the other 11 balls only the PC had exceptions. On each ball we compared the largest and smallest receipt time minus that socket's send checkpoint. This spread cancels a fixed clock offset. Its p95 was 1,021 ms on the PC and 25 ms on GitHub. The respective maxima were 1,849 and 163 ms. Six shared balls had a spread of at least one second on the PC.
+
+This points to variation after dispatch on individual connections. A second local network was unavailable, so the test cannot isolate the PC, Wi-Fi, ISP, routing or proxy behavior. The browser now checks history sooner following delayed arrivals. Both benchmarks use raw WebSockets and exclude that recovery feature. The drop from 216 to 19 local exceptions cannot be attributed to the browser change.
+
+Run these from the repository root. The comparison checks the hub IDs, revisions and shared creation timestamps and recomputes spreads. The last command reproduces the failed one-second assertion after verifying the raw counts.
+
+```sh
+node docs/evidence/compare-paths.mjs
+node scripts/check-evidence.mjs docs/evidence/phase13-hosted.json
+node scripts/check-evidence.mjs docs/evidence/phase13-local.json
+```
+
 ## Phase 12
 
 The [deployed revision](https://github.com/rajhemant076/Krikbuzz/commit/3ce7eebf9806d28488d4c407a02e833e00c88770) passed [integration CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51911058083) and [hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51911058131). The local run **failed** the one-second requirement. Both tested the public Render URL on December 26, 2026 with 50 simultaneous sockets, 100 steady balls and 10 reconnects each. Live totals include additional deliveries during recovery. Replay is checked separately for order and completeness.

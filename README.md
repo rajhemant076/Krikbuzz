@@ -16,11 +16,11 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-Phase 12 passed the hosted 50-client test with a maximum of 484 ms. The overlapping local test missed the one-second target, with 216 late or uncertain receipts. Both runs replayed every missing ball in order. See the linked evidence for dispatch timings and limitations.
+Phase 13 passed the hosted 50-client test with a maximum of 399 ms. The overlapping PC test missed the one-second target for 19 late or uncertain receipts. Both runs replayed every missing ball in order. See the linked evidence for the matched comparison.
 
 ## Realtime recovery and diagnostics
 
-A hub shares only concurrent history queries for the same match, cursor and page size. Each subscriber still controls its own ordered cursor and socket backpressure. The browser checks history once after 2.45–2.55 seconds of delivery silence on the two-second demo. The same contiguous cursor handles both sources. Duplicate and stale replies cannot advance it twice. The ten-second socket watchdog still reconnects if only HTTP is working.
+A hub shares only concurrent history queries for the same match, cursor and page size. Each subscriber still controls its own ordered cursor and socket backpressure. The browser normally checks history once after 2.45–2.55 seconds of delivery silence on the two-second demo. If the last arrival was unusually late compared with the fastest of the last 12, the browser advances this check by the excess delay, leaving at least 250 ms. The same contiguous cursor handles both sources. Duplicate and stale replies cannot advance it twice. The ten-second socket watchdog still reconnects if only HTTP is working.
 
 Use the --timing option in the dual-hub benchmark to request X-Delivery-Timing on upgrade. Normal messages remain unchanged. The optional timing object records post-commit publication, hub dispatch, time just before the WebSocket send call, queued bytes and delivery path. A history read has no publication timestamp. These timestamps use the two workers' shared host clock. Receiver timestamps use the original 14-probe clock bounds. After-enqueue time includes socket writes, proxies, network transit and receiver scheduling. The runner samples its own event loop every 50 ms and records timer overruns of at least 25 ms. No stage is subtracted from the acceptance latency. Every live receipt must still have an upper bound below 1,000 ms. The runner only measures WebSocket frames and never uses the browser's HTTP recovery.
 
