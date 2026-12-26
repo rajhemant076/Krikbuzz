@@ -9,7 +9,7 @@ on:
         default: render
   push:
     branches: [main]
-    paths: ['.github/workflows/live.yml']
+    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs']
 permissions:
   contents: read
 concurrency: public-live-test
@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --omit=dev --ignore-scripts
+      - name: Recompute committed benchmark from raw samples
+        run: node scripts/check-evidence.mjs docs/evidence/phase10-evidence.json
       - name: Select the configured public deployment
         run: |
           base=https://krikbuzz-live-vtsz.onrender.com
