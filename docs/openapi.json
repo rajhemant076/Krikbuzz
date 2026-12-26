@@ -205,6 +205,22 @@
         "x-message": {
           "$ref": "#/components/schemas/Ball"
         },
+        "x-innings-summary-message": {
+          "type": "object",
+          "required": ["type", "gameNo", "innings", "through", "source", "summary", "highlights"],
+          "properties": {
+            "type": { "type": "string", "enum": ["innings_summary"] },
+            "gameNo": { "type": "integer", "minimum": 1 },
+            "innings": { "type": "integer", "enum": [1,2] },
+            "through": { "type": "integer", "minimum": 1 },
+            "source": { "type": "string", "enum": ["ai","fallback"] },
+            "summary": { "type": "string" },
+            "highlights": {
+              "type": "array", "minItems": 3, "maxItems": 3,
+              "items": { "type": "string" }
+            }
+          }
+        },
         "x-leaderboard-message": {
           "type": "object",
           "properties": {
@@ -370,6 +386,12 @@
         "responses": {
           "200": {
             "description": "Success",
+            "headers": {
+              "X-Pending-Opener": {
+                "description": "Optional JSON-encoded pending next-game first-over pick for the authenticated owner only. The response body ranks the current game.",
+                "schema": {"type":"string"}
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -574,6 +596,9 @@
           },
           "403": {
             "description": "Admin required"
+          },
+          "404": {
+            "description": "Unknown match"
           }
         },
         "parameters": [

@@ -6,6 +6,12 @@ services:
     region: singapore
     healthCheckPath: /api/health
     envVars:
+      - key: HUB_WORKERS
+        value: "2"
+      - key: REDIS_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL

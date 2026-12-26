@@ -35,6 +35,16 @@ describe("API agreement", () => {
   it("validates the OpenAPI document and exact endpoints", async () => {
     const api = await SwaggerParser.validate("docs/openapi.json");
     expect(
+      api.paths?.["/api/matches/{id}/simulate"]?.post?.responses,
+    ).toHaveProperty("404");
+    expect(api.paths?.["/ws"]?.get).toHaveProperty(
+      "x-innings-summary-message.properties.highlights.maxItems",
+      3,
+    );
+    expect(
+      api.paths?.["/api/matches/{id}/leaderboard"]?.get?.responses,
+    ).toHaveProperty("200.headers.X-Pending-Opener");
+    expect(
       Object.entries(api.paths ?? {})
         .map(([path, op]) => Object.keys(op!)[0] + " " + path)
         .sort(),
