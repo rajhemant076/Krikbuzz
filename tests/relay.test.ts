@@ -11,8 +11,9 @@ it.skipIf(!process.env.TEST_REDIS_URL)(
     const a = relay((_, e) => first.push(e)),
       b = relay((_, e) => second.push(e));
     try {
+      // Allow the configured Redis connection timeout before sending any ball.
       await expect
-        .poll(() => [a.state(), b.state()])
+        .poll(() => [a.state(), b.state()], { timeout: 4000 })
         .toEqual(["redis", "redis"]);
       const ball = generate(initial(), 5, 1, () => 0.5);
       a.send("demo", ball);
@@ -31,4 +32,5 @@ it.skipIf(!process.env.TEST_REDIS_URL)(
       vi.unstubAllEnvs();
     }
   },
+  10000,
 );
