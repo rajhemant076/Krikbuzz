@@ -14,7 +14,9 @@ The production build creates a versioned service worker for public assets only. 
 
 The public site still uses [Render Free](https://render.com/docs/free), which can suspend simulation after inactivity. The [Oracle VM deployment guide](deploy/README.md) covers a separate continuously running setup, backups and a 16-minute idle cadence check. The VM configuration does not migrate the live database or provision resources.
 
-[Reproduce the 50-client benchmark](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
+[50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
+
+Phase 11 passed the hosted benchmark with a maximum of 887 ms. Both local runs exceeded the one-second bound. The linked report includes all three outcomes and replay counts.
 
 ## Questions to try
 
