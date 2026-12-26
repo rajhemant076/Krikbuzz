@@ -16,7 +16,7 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-Phase 13 passed the hosted 50-client test with a maximum of 399 ms. The overlapping PC test missed the one-second target for 19 late or uncertain receipts. Both runs replayed every missing ball in order. See the linked evidence for the matched comparison.
+Phase 14 passed both 50-client tests on the paced release. The maximum live latency bound was 412 ms on the PC and 499 ms on GitHub Actions. Each run verified 5,700 live receipts and 50 ordered replays. The linked evidence also includes the earlier run with one uncertain receipt.
 
 ## Realtime recovery and diagnostics
 

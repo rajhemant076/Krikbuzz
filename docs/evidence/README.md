@@ -1,5 +1,39 @@
 # Public benchmark evidence
 
+## Phase 14
+
+Both releases used the same public Render URL and the same strict acceptance test. Each runner opened 50 connections across two Redis hubs, measured 100 steady balls, disconnected 10 clients, verified replay and continued live measurement. Replay time is separate from the live deadline. A conservative upper bound of 1,000 ms or more fails the test, including clock uncertainty.
+
+| Release and raw samples | Live receipts | p95 | Maximum | Late or uncertain | Replayed | Sequence errors |
+|---|---:|---:|---:|---:|---:|---:|
+| [First hosted](phase14a-hosted.json) | 5,700 | 257 ms | 570 ms | 0 | 50 | 0 |
+| [First PC](phase14a-local.json) | 5,700 | 354 ms | 1,078 ms | 1 | 50 | 0 |
+| [Paced hosted](phase14-hosted.json) | 5,700 | 294 ms | 499 ms | 0 | 50 | 0 |
+| [Paced PC](phase14-local.json) | 5,700 | 351 ms | 412 ms | 0 | 50 | 0 |
+
+[First release](https://github.com/rajhemant076/Krikbuzz/commit/9c36548f3312ad4238d75198ccda490b27d1490d) · [CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51973702234) · [Hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51973702221)
+
+The hub offers per-message deflate for score data with bounded concurrency and no context takeover. Direct tests measured smaller live and replay frames with identical JSON. Neither public runner negotiated the extension on this release. Compression cannot explain the change from Phase 13. PC client 12 received ball 19,228 within an estimated 962–1,078 ms. The upper bound failed even though the exact latency was uncertain.
+
+[Paced release](https://github.com/rajhemant076/Krikbuzz/commit/ea1c81333df56b57950895a40e53f02a41255611) · [CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51974649828) · [Hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51974649807)
+
+For rooms with more than six connections per hub, the server rotates the starting peer and schedules up to five groups at eight-millisecond intervals. The last group is scheduled up to 32 ms later. The measured latency includes this wait. A following event flushes pending deliveries first.
+
+**Both paced runs passed.** Neither negotiated compression. All 86 shared steady balls (19,432–19,517) met the deadline on both paths. The PC's maximum spread between peers after accounting for dispatch was 77 ms across those balls, compared with 880 ms in the first run's 89 shared balls. Hosted p95 increased from 257 to 294 ms. The comparison is observational. Network conditions varied and the measurements cannot isolate pacing's contribution or guarantee future delivery.
+
+All 10 reconnects per runner recovered every missed delivery in order. The slowest complete replay took 540 ms on the PC and 1,046 ms on GitHub. The one-second test covers live receipts. Both hosted jobs also checked stored AI commentary for every steady delivery.
+
+To reproduce from the four raw bundles, run the following from the repository root. The last command intentionally reproduces the one uncertain receipt on the first PC run.
+
+```sh
+node docs/evidence/compare-paths.mjs 14
+node docs/evidence/compare-paths.mjs 14a
+node scripts/check-evidence.mjs docs/evidence/phase14-local.json
+node scripts/check-evidence.mjs docs/evidence/phase14-hosted.json
+node scripts/check-evidence.mjs docs/evidence/phase14a-hosted.json
+node scripts/check-evidence.mjs docs/evidence/phase14a-local.json
+```
+
 ## Phase 13
 
 On December 26, 2026 the [GitHub runner](https://github.com/rajhemant076/Krikbuzz/actions/runs/51971612367) and the local PC measured [the same Render release](https://github.com/rajhemant076/Krikbuzz/commit/f21d0239387407099756639a1847c140fc078325) on two independent network paths. Both used 50 clients split evenly between the same two hubs, 100 steady balls and 10 reconnects. Live counts include deliveries during the recovery exercise. Replays are separate. The strict limit uses the upper clock bound and counts uncertainty as failure.
