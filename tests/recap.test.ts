@@ -13,7 +13,7 @@ it("refuses invented or duplicate AI picks and keeps exactly three grounded high
   }));
   expect(fallback.source).toBe("fallback");
   expect(fallback.summary).toContain("Australia need 5");
-  expect(fallback.highlights[2]).toBe("Boundaries · 1 four and 0 sixes.");
+  expect(fallback.highlights[2]).toBe("1 four accounted for 4 of 4 runs.");
   expect(
     await compose([ball], "India", "Australia", async () => ({
       headline: 0,

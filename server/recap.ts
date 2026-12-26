@@ -31,6 +31,11 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
   const [batter, runs] = [...totals].sort((a, b) => b[1] - a[1])[0];
   const [over, total] = [...byOver].sort((a, b) => b[1] - a[1])[0];
   const margin = (s.target ?? 0) - s.runs - 1;
+  const boundaryRuns = fours * 4 + sixes * 6;
+  const inOver = balls.filter((b) => b.over === over);
+  const bigHits = inOver.filter(
+    (b) => b.batRuns === 4 || b.batRuns === 6,
+  ).length;
   const result =
     s.target === null
       ? away + " need " + (s.runs + 1) + " to win."
@@ -69,13 +74,21 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
       over +
       (total >= 11 ? " produced a burst of " : " yielded ") +
       total +
-      (total === 1 ? " run." : " runs."),
-    "Boundaries · " +
-      fours +
-      (fours === 1 ? " four" : " fours") +
-      " and " +
-      sixes +
-      (sixes === 1 ? " six." : " sixes."),
+      (total === 1 ? " run" : " runs") +
+      (bigHits >= 2 ? ", including " + bigHits + " boundaries." : "."),
+    boundaryRuns === 0
+      ? "No fours or sixes in this innings."
+      : [
+          fours ? fours + (fours === 1 ? " four" : " fours") : "",
+          sixes ? sixes + (sixes === 1 ? " six" : " sixes") : "",
+        ]
+          .filter(Boolean)
+          .join(" and ") +
+        " accounted for " +
+        boundaryRuns +
+        " of " +
+        s.runs +
+        " runs.",
     extras === 0
       ? "The bowlers conceded no extras."
       : "Extras contributed " + extras + (extras === 1 ? " run." : " runs."),
