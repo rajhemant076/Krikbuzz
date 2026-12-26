@@ -1,5 +1,11 @@
 # Public benchmark evidence
 
+## Phase 17 · discarded ping experiment
+
+[Experimental revision](https://github.com/rajhemant076/Krikbuzz/commit/35d5ab8c4f600708c0feb69a1de2d3eda6fdc035) · [Hosted result](https://github.com/rajhemant076/Krikbuzz/actions/runs/51981330119) · [PC trace](phase17b-local.json) · [Hosted trace](phase17b-hosted.json)
+
+Both public clients recorded zero tagged ping frames despite passing direct integration tests. The extra server pings were removed. The hosted run passed 5,700 live receipts (414 ms max) and 50 ordered replays. The PC passed all 5,000 steady receipts (411 ms max) but failed on 122 of 5,748 total live receipts during the recovery exercise. Of those, 96 were on sockets that stayed connected. The maximum was 3,461 ms. All 52 replays arrived in order and the slowest took 4,118 ms. No sequence errors occurred. These observations cannot attribute the delay to the experiment or to a specific hop. Compare the steady windows with `node docs/evidence/compare-paths.mjs 17b`.
+
 ## Phase 17 · staggered delivery
 
 Both Phase 16 hubs reached their send checkpoints for ball 20,238 within 37 ms. The hosted maximum on that ball was 233 ms, while the PC had 44 late or uncertain receipts. The simultaneous slowdown affected both hubs on one path. The traces cannot identify which hop caused it.
