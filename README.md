@@ -145,7 +145,9 @@ Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL de
 - Ask uses a bounded cricket vocabulary to reject unknown names and unsupported innings before model classification. Previous games are out of scope. Required run rate uses remaining runs and legal deliveries in an active chase. It is distinct from the current scoring rate. Boundaries count fours and sixes. Unrecognized phrasing may receive a refusal. No answer uses a number supplied by the language model.
 - WebSocket frames of type chat, chat_history, commentary and leaderboard never advance the ball cursor. The commentary frame uses ballSeq to identify the line to replace.
 
-The two-browser test in scripts/accounts.mjs uses an isolated database and a test-only Groq response fixture. Production starts without this fixture. Run the integration tests with TEST_DATABASE_URL and check live model behavior separately after deploying.
+The two-browser test in scripts/accounts.mjs uses an isolated database and a test-only Groq response fixture. Production starts without this fixture. For real moderation, run `npm run test:groq` with a private `GROQ_API_KEY` and a loopback PostgreSQL `TEST_DATABASE_URL` (defaults to `DATABASE_URL`). The check sends four synthetic messages to Groq, verifies HTTP 200 and 422 responses, and checks that only approved messages reach storage and the WebSocket. It uses a temporary schema and a local API with Redis disabled. This opt-in test consumes provider quota and runs separately from CI.
+
+Ask treats “latest over”, “previous over” and “last over” as the last completed over. “Current over” includes deliveries so far. Match-wide wicket questions count dismissals across both innings of the pinned game. A named team or innings narrows that scope.
 
 ## Predictions and leaderboard
 
