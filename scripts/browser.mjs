@@ -36,9 +36,15 @@ try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const form = page.getByRole("dialog");
     await form.getByRole("button", { name: "Create account" }).click();
+    // The dialog moves focus on the next animation frame. Wait for it
+    // before typing so it cannot interrupt the password edit.
+    await page.waitForFunction(() => document.activeElement?.name === "name");
     await form.getByLabel("Name").fill("Asha");
     await form.getByLabel("Email").fill("asha@example.test");
-    await form.getByLabel("Password").fill("short");
+    const password = form.getByLabel("Password");
+    await password.pressSequentially("short");
+    assert.equal(await password.inputValue(), "short");
+    assert.ok(await password.evaluate((input) => input.validity.tooShort));
     await form.getByRole("button", { name: "Create account" }).click();
     assert.equal(
       await form
