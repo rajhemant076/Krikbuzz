@@ -9,7 +9,7 @@ on:
         default: render
   push:
     branches: [main]
-    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs']
+    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs']
 permissions:
   contents: read
 concurrency: public-live-test
@@ -46,7 +46,7 @@ jobs:
           grep -q 'krikbuzz-shell-' "$RUNNER_TEMP/sw.js"
           curl -fsS "$base/manifest.webmanifest" | jq -e '.display == "standalone" and (.icons | length >= 2)'
       - name: Measure 50 clients for 100 balls and reconnect 10
-        run: npm run test:live -- --url "$LIVE_BASE" --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
+        run: npm run test:live -- --url "$LIVE_BASE" --dual --timing --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
       - name: Recalculate sequence and latency checks from raw samples
         if: always() && hashFiles('test-results/report.json') != ''
         run: node scripts/check-evidence.mjs test-results/evidence.json

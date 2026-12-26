@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { diagnostics } from "./timing.mjs";
 const { values: opts } = parseArgs({
   options: {
     url: { type: "string" },
@@ -10,6 +11,7 @@ const { values: opts } = parseArgs({
     balls: { type: "string", default: "100" },
     revision: { type: "string", default: "unspecified" },
     dual: { type: "boolean", default: false },
+    timing: { type: "boolean", default: false },
   },
 });
 const base = new URL(opts.url);
@@ -75,11 +77,23 @@ async function until(done, timeout = 20000) {
 }
 let warming = true;
 const setupErrors = [];
+const stalls = [];
+let lastTick = performance.now();
+const watchdog = setInterval(() => {
+  const now = performance.now();
+  const delay = Math.round(now - lastTick - 50);
+  if (delay >= 25) stalls.push({ at: Date.now(), delay });
+  lastTick = now;
+}, 50);
+watchdog.unref();
 function open(c) {
   const resume = c.seq;
   const url = new URL("/ws?matchId=demo&since=" + resume, base);
   url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
-  const ws = (c.ws = new WebSocket(url, { handshakeTimeout: 30000 }));
+  const ws = (c.ws = new WebSocket(url, {
+    handshakeTimeout: 30000,
+    headers: opts.timing ? { "X-Delivery-Timing": "1" } : {},
+  }));
   c.ready = false;
   ws.on("upgrade", (res) => {
     c.hub = res.headers["x-hub-id"];
@@ -147,6 +161,7 @@ function open(c) {
         seq: b.seq,
         created: b.createdAtMs,
         received,
+        ...(opts.timing ? { hub: c.hub, timing: b.timing } : {}),
         replay: b.seq <= c.boundary,
       });
     } catch (e) {
@@ -275,6 +290,9 @@ try {
     lateOrUncertain: upper.filter((x) => x >= 1000).length,
     worstReplayMs: Math.max(...recoveries.map((r) => r.durationMs)),
     sequenceErrors: 0,
+    ...(opts.timing
+      ? { diagnostics: diagnostics(live, [low, high], stalls) }
+      : {}),
   };
   console.log(JSON.stringify(report, null, 2));
   completedReport = report;
@@ -289,10 +307,12 @@ try {
       "No common AI recap with three highlights",
     );
 } finally {
+  clearInterval(watchdog);
   clients.forEach(close);
   await mkdir("test-results", { recursive: true });
   const raw = {
     started,
+    stalls,
     revision: opts.revision,
     probes,
     recoveries,

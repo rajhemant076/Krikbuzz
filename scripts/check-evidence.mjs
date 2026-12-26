@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { diagnostics } from "./timing.mjs";
 import { readFileSync, existsSync } from "node:fs";
 
 const prefix = process.argv[2];
@@ -83,6 +84,15 @@ assert.deepEqual(report.latencyUpperMs, {
   p99: p(0.99),
   max: p(1),
 });
+if (report.diagnostics) {
+  const live = raw.samples.filter(
+    (s) => s.seq > report.baseline && s.seq <= report.finish && !s.replay,
+  );
+  assert.deepEqual(
+    diagnostics(live, [low, high], raw.stalls),
+    report.diagnostics,
+  );
+}
 console.log(
   "Verified",
   times.length,

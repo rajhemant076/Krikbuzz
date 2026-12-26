@@ -18,6 +18,12 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 Phase 11 passed the hosted benchmark with a maximum of 887 ms. Both local runs exceeded the one-second bound. The linked report includes all three outcomes and replay counts.
 
+## Realtime recovery and diagnostics
+
+A hub shares only concurrent history queries for the same match, cursor and page size. Each subscriber still controls its own ordered cursor and socket backpressure. The browser checks history once after 2.45–2.55 seconds of delivery silence on the two-second demo. The same contiguous cursor handles both sources. Duplicate and stale replies cannot advance it twice. The ten-second socket watchdog still reconnects if only HTTP is working.
+
+Use the --timing option in the dual-hub benchmark to request X-Delivery-Timing on upgrade. Normal messages remain unchanged. The optional timing object records post-commit publication, hub dispatch, time just before the WebSocket send call, queued bytes and delivery path. A history read has no publication timestamp. These timestamps use the two workers' shared host clock. Receiver timestamps use the original 14-probe clock bounds. After-enqueue time includes socket writes, proxies, network transit and receiver scheduling. The runner samples its own event loop every 50 ms and records timer overruns of at least 25 ms. No stage is subtracted from the acceptance latency. Every live receipt must still have an upper bound below 1,000 ms. The runner only measures WebSocket frames and never uses the browser's HTTP recovery.
+
 ## Questions to try
 
 During the chase, compare “How many boundaries has the batting team hit?” with “How many boundaries in the match?” The first uses the batting side's current innings. The second includes both sides. “How many runs did India score?” selects India's innings. “How many sixes has the top scorer hit?” compares batter runs excluding extras, then counts sixes separately for each joint leader. The server refuses ambiguous or conflicting scopes.
@@ -36,14 +42,14 @@ The public service runs two Node workers behind one URL on one free Render conta
 
 To reproduce, configure the database and auth secret below. Set `REDIS_URL` to a private Redis or Valkey URL, `HUB_WORKERS=2` and `GROQ_API_KEY` in the server environment. Use a separate `REDIS_CHANNEL` per environment sharing a broker. The default channel is `krikbuzz:v1`. Render stores these settings on the web service. For a fresh render.yaml deployment, supply an existing private Redis or Valkey connection URL in the same region and a Groq key at creation. The Blueprint starts two workers. Existing services retain manually configured secret values. Keep the broker private. With neither Redis nor HUB_WORKERS set, local development uses one process.
 
-Each worker attempts the next delivery under the same PostgreSQL match lock and due-time check. Only the winner commits. It broadcasts locally and publishes to Redis. The other worker ignores its own messages and uses the same ordered delivery cursor for peer notifications and replay. A 400 ms database check catches unpublished balls. Redis also carries approved chat, public leaderboard refresh signals, commentary and recaps. Those events can be missed during a broker outage. Reconnecting reloads recent chat and recaps. PostgreSQL coordinates chat attempts and shared one-minute counters for authentication (30 per IP) and Ask (15 per account). A worker restart or Redis outage does not reset them.
+Each worker attempts the next delivery under the same PostgreSQL match lock and due-time check. Only the winner commits. It starts publishing to Redis before iterating local sockets. The other worker ignores its own messages and uses the same ordered delivery cursor for peer notifications and replay. A 250 ms database check catches unpublished balls. Redis also carries approved chat, public leaderboard refresh signals, commentary and recaps. Those events can be missed during a broker outage. Reconnecting reloads recent chat and recaps. PostgreSQL coordinates chat attempts and shared one-minute counters for authentication (30 per IP) and Ask (15 per account). A worker restart or Redis outage does not reset them.
 
 After an innings ends, open **3 highlights** above the match views. The last two completed innings are available, including across demo loops. A transaction queues one recap per match, game and innings. Workers claim jobs with PostgreSQL row locks, a 20-second lease and an attempt number to fence stale writes. Groq chooses one headline order and three distinct highlight categories. PostgreSQL saves only the validated indices for each combination of result, wicket presence and boundary frequency (up to 24 profiles per model). An **AI recap** may reuse this editorial plan. The server computes all names, runs and highlights from the current innings. An invalid or unavailable plan produces a **Scorebook** fallback. Both workers share a request reservation and honor Retry-After for summaries. Pending jobs back off and retry with the model configured, even after a restart. Each `innings_summary` frame has `gameNo`, `innings`, `through`, `source`, `summary` and exactly three `highlights`. It never advances the ball cursor.
 
 For local integration tests export `TEST_DATABASE_URL` and `TEST_REDIS_URL` before running the verification commands below. The browser test starts independent servers on ports 3199 and 3200. For a public run use the following commands. The dual check requires two different X-Hub-Id values, X-Fanout set to redis and a matching live AI recap on every client.
 
 ~~~sh
-npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --clients 50 --balls 100 --revision <deployed-commit>
+npm run test:live -- --url https://krikbuzz-live-vtsz.onrender.com --dual --timing --clients 50 --balls 100 --revision <deployed-commit>
 node scripts/check-evidence.mjs
 ~~~
 
@@ -155,7 +161,7 @@ With TEST_DATABASE_URL configured, the integration tests cover duplicate request
 
 On first open the browser reads the current snapshot and recent history. After network loss it shows the stale score and retries with exponential backoff and jitter. Going online triggers an immediate retry. Ten seconds of demo silence also triggers recovery. A sequence gap closes the socket without advancing the saved cursor. A fresh snapshot replaces a cached cursor ahead of the server.
 
-The server sends an X-Replay-Through upgrade header with the committed head at handshake. For each connection a single reader fills all positions after the cursor up to that head in batches of 128. During replay notifications only increase the target sequence. The reader sends every sequence in order, then transitions to direct delivery. A shared check every 400 ms catches missed notifications and handshake races. Each socket has a 256 KiB write buffer threshold, a five-second drain deadline and 15-second ping checks. An invalid cursor is rejected at upgrade, with 409 for a future sequence.
+The server sends an X-Replay-Through upgrade header with the committed head at handshake. For each connection a single reader fills all positions after the cursor up to that head in batches of 128. During replay notifications only increase the target sequence. The reader sends every sequence in order, then transitions to direct delivery. A shared check every 250 ms catches missed notifications and handshake races. Each socket has a 256 KiB write buffer threshold, a five-second drain deadline and 15-second ping checks. An invalid cursor is rejected at upgrade, with 409 for a future sequence.
 
 ## Repeat the public test
 
