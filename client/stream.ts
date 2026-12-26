@@ -123,8 +123,19 @@ export function stream(
       socket = new WebSocket(url);
       // One read after a missed demo beat. HTTP and WS use the same cursor;
       // only an actual socket frame may extend the socket silence deadline.
-      const armRescue = () => {
+      // A delayed frame shouldn't postpone the next recovery by the same
+      // amount. Subtract only excess delay relative to recent arrivals on
+      // this connection. A fixed difference between the clocks cancels out.
+      const offsets: number[] = [];
+      const armRescue = (ball?: Delivery) => {
         clearTimeout(rescue);
+        let excess = 0;
+        if (ball && ball.seq > m.lastSeq) {
+          const offset = performance.now() - ball.createdAtMs;
+          offsets.push(offset);
+          if (offsets.length > 12) offsets.shift();
+          excess = offset - Math.min(...offsets);
+        }
         rescue = window.setTimeout(
           async () => {
             if (id !== round || !snapshot || !navigator.onLine) return;
@@ -145,7 +156,7 @@ export function stream(
               // The WebSocket watchdog remains responsible for reconnects.
             }
           },
-          2450 + Math.random() * 100,
+          Math.max(250, 2450 - excess) + Math.random() * 100,
         );
       };
       const progress = () => {
@@ -179,7 +190,7 @@ export function stream(
           ].slice(0, 12),
         });
         attempt = 0;
-        armRescue();
+        armRescue(b);
       };
       socket.onopen = () => {
         if (id === round) {
