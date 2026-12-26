@@ -40,6 +40,7 @@ export function stream(
     attempt = 0,
     closed = false;
   let retry: number,
+    rescue: number,
     watch: number,
     request: AbortController | undefined,
     socket: WebSocket | undefined;
@@ -56,6 +57,7 @@ export function stream(
   function cancel() {
     round++;
     clearTimeout(retry);
+    clearTimeout(rescue);
     clearTimeout(watch);
     request?.abort();
     socket?.close();
@@ -119,6 +121,33 @@ export function stream(
         since: String(snapshot!.match.lastSeq),
       }).toString();
       socket = new WebSocket(url);
+      // One read after a missed demo beat. HTTP and WS use the same cursor;
+      // only an actual socket frame may extend the socket silence deadline.
+      const armRescue = () => {
+        clearTimeout(rescue);
+        rescue = window.setTimeout(
+          async () => {
+            if (id !== round || !snapshot || !navigator.onLine) return;
+            try {
+              const response = await fetch(
+                "/api/matches/demo/balls?since=" + snapshot.match.lastSeq,
+                options,
+              );
+              if (!response.ok) return;
+              const rows = deliverySchema
+                .array()
+                .parse((await response.json()).balls);
+              for (const b of rows) {
+                if (id !== round) return;
+                accept(b);
+              }
+            } catch {
+              // The WebSocket watchdog remains responsible for reconnects.
+            }
+          },
+          2450 + Math.random() * 100,
+        );
+      };
       const progress = () => {
         clearTimeout(watch);
         watch = window.setTimeout(reconnect, 10000);
@@ -126,10 +155,37 @@ export function stream(
           snapshot!.match.lastSeq < m.lastSeq ? "Catching up" : "Connected",
         );
       };
+      const accept = (b: Delivery) => {
+        if (!snapshot || b.seq <= snapshot.match.lastSeq) return;
+        if (b.seq !== snapshot.match.lastSeq + 1) return reconnect();
+        const s = b.scoreAfter;
+        commit({
+          match: {
+            ...m,
+            ...s,
+            status: "live",
+            lastSeq: b.seq,
+            runRate: runRate(s.runs, s.legalBalls),
+            predictionTarget: nextOver(
+              s.innings,
+              b.over,
+              m.oversLimit,
+              !!s.end,
+            ),
+          },
+          balls: [
+            b,
+            ...snapshot.balls.filter((prev) => prev.gameNo === b.gameNo),
+          ].slice(0, 12),
+        });
+        attempt = 0;
+        armRescue();
+      };
       socket.onopen = () => {
         if (id === round) {
           leaderboard();
           progress();
+          armRescue();
         }
       };
       socket.onclose = () => {
@@ -175,34 +231,8 @@ export function stream(
           }
           if (raw.type !== "ball") return;
           const b = deliverySchema.parse(raw);
-          const last = snapshot.match.lastSeq;
-          if (b.seq <= last) return;
-          if (b.seq !== last + 1) {
-            reconnect();
-            return;
-          }
-          const s = b.scoreAfter;
-          commit({
-            match: {
-              ...m,
-              ...s,
-              status: "live",
-              lastSeq: b.seq,
-              runRate: runRate(s.runs, s.legalBalls),
-              predictionTarget: nextOver(
-                s.innings,
-                b.over,
-                m.oversLimit,
-                !!s.end,
-              ),
-            },
-            balls: [
-              b,
-              ...snapshot.balls.filter((prev) => prev.gameNo === b.gameNo),
-            ].slice(0, 12),
-          });
-          attempt = 0;
-          progress();
+          accept(b);
+          if (id === round) progress();
         } catch {
           reconnect();
         }
