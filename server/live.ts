@@ -20,6 +20,23 @@ type Peer = {
   advance: (seq: number, frame?: string, dispatch?: Dispatch) => void;
 };
 
+// The two workers share a host clock and egress. Interleave the publisher's
+// writes with its Redis peer's rather than starting both bursts together.
+// Keep late notifications and small rooms on the immediate path.
+export function waveSchedule(size: number, dispatch: Dispatch) {
+  if (size === 0) return [];
+  if (size <= 6) return [0];
+  const age = Math.max(
+    0,
+    dispatch.hubAtMs - (dispatch.publishedAtMs ?? dispatch.hubAtMs),
+  );
+  if (age >= 64) return [0];
+  const count = Math.min(8, Math.ceil(size / 4));
+  const phase = dispatch.path === "redis" ? 4 : 0;
+  const start = (phase - (age % 8) + 8) % 8;
+  return Array.from({ length: count }, (_, i) => start + 8 * i);
+}
+
 // A moving high-water mark replaces an unbounded per-socket replay queue.
 // Only one reader per peer may advance the contiguous cursor.
 function peer(
@@ -134,8 +151,9 @@ export function liveHub(
   const pending = new Map<string, () => void>();
   function fanout(id: string, seq: number, frame: string, dispatch: Dispatch) {
     const room = Array.from(peers.values()).filter((p) => p.match === id);
-    const waves = Math.min(5, Math.ceil(room.length / 6));
-    const timers: NodeJS.Timeout[] = [];
+    const schedule = waveSchedule(room.length, dispatch);
+    const waves = schedule.length;
+    let timer: NodeJS.Timeout | undefined;
     let next = 0;
     function send() {
       for (let i = next; i < room.length; i += waves)
@@ -143,14 +161,22 @@ export function liveHub(
       if (++next === waves) pending.delete(id);
     }
     if (!waves) return;
-    send();
-    if (waves === 1) return;
+    // Keep only one outstanding timer. If the loop stalls, don't fire a
+    // backlog of expired timers together. Cap the deliberate wait at 64 ms.
+    function step() {
+      send();
+      if (next === waves) return;
+      const elapsed = Date.now() - dispatch.hubAtMs;
+      if (elapsed >= 64) return pending.get(id)?.();
+      const spacing = schedule[next] - schedule[next - 1];
+      timer = setTimeout(step, Math.min(spacing, 64 - elapsed)).unref();
+    }
     pending.set(id, () => {
-      timers.forEach((timer) => clearTimeout(timer));
+      clearTimeout(timer);
       while (next < waves) send();
     });
-    for (let i = 1; i < waves; i++)
-      timers.push(setTimeout(send, i * 8).unref());
+    if (schedule[0]) timer = setTimeout(step, schedule[0]).unref();
+    else step();
   }
   function deliver(
     id: string,

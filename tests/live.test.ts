@@ -3,11 +3,23 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
-import { liveHub } from "../server/live.js";
+import { liveHub, waveSchedule } from "../server/live.js";
 import { generate, initial } from "../server/cricket.js";
 import type { Delivery } from "../shared/cricket.js";
 import { matchSchema } from "../shared/contract.js";
 import fixture from "./fixtures.json";
+it("interleaves two workers and avoids adding delay when publication is already late", () => {
+  const local = { path: "local" as const, publishedAtMs: 1000, hubAtMs: 1000 };
+  const remote = { ...local, path: "redis" as const, hubAtMs: 1002 };
+  const a = waveSchedule(25, local);
+  const b = waveSchedule(25, remote).map((t) => t + 2);
+  expect([...a, ...b].sort((x, y) => x - y)).toEqual(
+    Array.from({ length: 14 }, (_, i) => i * 4),
+  );
+  expect(waveSchedule(6, remote)).toEqual([0]);
+  expect(waveSchedule(50, { ...remote, hubAtMs: 1064 })).toEqual([0]);
+  expect(waveSchedule(100000, remote).at(-1)).toBeLessThan(64);
+});
 it("shares replay reads and sends timing only on opted-in connections", async () => {
   const server = createServer();
   let notify!: (ball: Delivery) => void;
