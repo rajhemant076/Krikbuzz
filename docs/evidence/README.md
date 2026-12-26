@@ -1,5 +1,22 @@
 # Public benchmark evidence
 
+## Phase 12
+
+The [deployed revision](https://github.com/rajhemant076/Krikbuzz/commit/3ce7eebf9806d28488d4c407a02e833e00c88770) passed [integration CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51911058083) and [hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51911058131). The local run **failed** the one-second requirement. Both tested the public Render URL on December 26, 2026 with 50 simultaneous sockets, 100 steady balls and 10 reconnects each. Live totals include additional deliveries during recovery. Replay is checked separately for order and completeness.
+
+| Run | Live receipts | p95 | p99 | Max | Late or uncertain | Replayed | Sequence errors |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Hosted summary](phase12-hosted.json) | 5,700 | 269 ms | 311 ms | 484 ms | 0 | 50 | 0 |
+| [Local raw evidence](phase12-local.json) | 5,749 | 844 ms | 1,460 ms | 3,648 ms | 216 | 51 | 0 |
+
+Latency uses the conservative upper clock bound. Of the 216 local exceptions, 113 were at least one second even at the lower bound. For 110 of those, the interval from just before the WebSocket send to receipt alone took at least one second. The other 103 exceptions have uncertain deadline status. The slowest reconnect took 1,050 ms hosted and 1,363 ms locally.
+
+Both runs used the same two Redis hubs. Time from ball creation to the send checkpoint peaked at 102 ms hosted and 101 ms locally. Neither observed queued bytes at that checkpoint or recorded runner stalls. Across the shared sequences 18,010–18,109, 70 of 4,949 local live receipts took at least a second after that checkpoint. Every hosted receipt in that range passed. The checkpoint precedes the socket write. These results cannot distinguish socket flushing, Render's proxy, the network and client scheduling. They do not establish a universal one-second guarantee or explain earlier uninstrumented runs.
+
+The simulator now writes each ball and its related state in fewer database calls. Hubs share concurrent replay queries and start Redis publication before local fan-out. The browser also requests history once for an overdue ball. Neither benchmark uses that browser fallback. For further diagnosis, compare the same release from a second local network while collecting simultaneous hosted samples.
+
+Run `node scripts/check-evidence.mjs docs/evidence/phase12-local.json` to recompute the local results. It verifies the sequence and timing data and then intentionally exits nonzero on the 216 exceptions. The hosted summary comes from the workflow notice. Its raw samples are in the linked Actions artifact for 90 days.
+
 ## Phase 11
 
 The [application revision](https://github.com/rajhemant076/Krikbuzz/commit/15b3674d27ddaba4e94da19e659f2301c6d71a60) passed [integration CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51908491046). The [GitHub benchmark](https://github.com/rajhemant076/Krikbuzz/actions/runs/51908491057) passed the one-second bound. Two measurements from the local machine failed it. Each used 50 clients and 10 reconnects. The first local run overlapped the hosted run and public browser checks.

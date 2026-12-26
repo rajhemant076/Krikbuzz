@@ -16,7 +16,7 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-Phase 11 passed the hosted benchmark with a maximum of 887 ms. Both local runs exceeded the one-second bound. The linked report includes all three outcomes and replay counts.
+Phase 12 passed the hosted 50-client test with a maximum of 484 ms. The overlapping local test missed the one-second target, with 216 late or uncertain receipts. Both runs replayed every missing ball in order. See the linked evidence for dispatch timings and limitations.
 
 ## Realtime recovery and diagnostics
 
