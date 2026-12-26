@@ -47,7 +47,7 @@ jobs:
         run: npm run test:live -- --url "$LIVE_BASE" --dual --clients 50 --balls 100 --revision "$GITHUB_SHA-runner"
       - name: Recalculate sequence and latency checks from raw samples
         if: always() && hashFiles('test-results/report.json') != ''
-        run: node scripts/check-evidence.mjs
+        run: node scripts/check-evidence.mjs test-results/evidence.json
       - name: Check persisted AI commentary for all 100 steady deliveries
         if: always() && hashFiles('test-results/report.json') != ''
         run: |
@@ -77,5 +77,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-measurements
+          name: public-measurements-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 90
           path: test-results/*.json

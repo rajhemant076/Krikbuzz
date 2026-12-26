@@ -1,13 +1,32 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 
 const prefix = process.argv[2];
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
-const report = read(prefix ? prefix + ".json" : "test-results/report.json");
-const raw = read(
-  prefix ? prefix + "-raw.json" : "test-results/measurements.json",
+const bundle = prefix?.endsWith(".json")
+  ? prefix
+  : !prefix && existsSync("test-results/evidence.json")
+    ? "test-results/evidence.json"
+    : undefined;
+const { report, raw } = bundle
+  ? read(bundle)
+  : {
+      report: read(prefix ? prefix + ".json" : "test-results/report.json"),
+      raw: read(
+        prefix ? prefix + "-raw.json" : "test-results/measurements.json",
+      ),
+    };
+assert.ok(
+  report && raw,
+  "Expected a complete evidence bundle or a legacy pair prefix",
 );
-assert.equal(report.started, raw.started);
+assert.equal(
+  report.started,
+  raw.started,
+  "Mixed benchmark runs. Provide a matched pair or rerun npm run test:live.",
+);
+if (raw.revision)
+  assert.equal(report.revision, raw.revision, "Evidence revisions differ");
 assert.deepEqual(raw.failures, []);
 assert.deepEqual(report.setupErrors, raw.setupErrors);
 assert.equal(report.clients, 50);
