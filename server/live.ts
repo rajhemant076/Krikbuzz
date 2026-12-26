@@ -17,6 +17,7 @@ type Dispatch = {
 type Peer = {
   match: string;
   alive: boolean;
+  pulse: (seq: number) => void;
   advance: (seq: number, frame?: string, dispatch?: Dispatch) => void;
 };
 
@@ -93,6 +94,15 @@ function peer(
   return {
     match,
     alive: true,
+    pulse(seq) {
+      if (
+        !reading &&
+        last === seq &&
+        ws.readyState === WebSocket.OPEN &&
+        !ws.bufferedAmount
+      )
+        ws.ping("demo:" + seq);
+    },
     advance(seq, frame, dispatch) {
       if (seq <= last || ws.readyState !== WebSocket.OPEN) return;
       target = Math.max(target, seq);
@@ -149,10 +159,28 @@ export function liveHub(
   // scheduled spread independently of room size, even without compression.
   // Flush before a following event so commentary cannot overtake its ball.
   const pending = new Map<string, () => void>();
+  // A tiny control frame ahead of the next two-second demo beat keeps
+  // idle links active. It never advances the cursor or delays a ball.
+  let pulses: NodeJS.Timeout[] = [];
+  function schedulePulses(room: Peer[], seq: number, waves: number) {
+    pulses.forEach((timer) => clearTimeout(timer));
+    pulses = [];
+    for (let i = 0; i < waves; i++) {
+      pulses.push(
+        setTimeout(
+          () => {
+            for (let j = i; j < room.length; j += waves) room[j].pulse(seq);
+          },
+          1500 + i * 40,
+        ).unref(),
+      );
+    }
+  }
   function fanout(id: string, seq: number, frame: string, dispatch: Dispatch) {
     const room = Array.from(peers.values()).filter((p) => p.match === id);
     const schedule = waveSchedule(room.length, dispatch);
     const waves = schedule.length;
+    if (id === "demo") schedulePulses(room, seq, waves);
     let timer: NodeJS.Timeout | undefined;
     let next = 0;
     function send() {
@@ -339,6 +367,7 @@ export function liveHub(
   repair.unref();
   heartbeat.unref();
   server.once("close", () => {
+    pulses.forEach((timer) => clearTimeout(timer));
     for (const flush of pending.values()) flush();
     clearInterval(heartbeat);
     clearInterval(repair);

@@ -78,6 +78,7 @@ async function until(done, timeout = 20000) {
 let warming = true;
 const setupErrors = [];
 const stalls = [];
+const pulses = [];
 let lastTick = performance.now();
 const watchdog = setInterval(() => {
   const now = performance.now();
@@ -107,6 +108,11 @@ function open(c) {
   });
   ws.on("open", () => {
     c.ready = true;
+  });
+  ws.on("ping", (data) => {
+    if (!opts.timing || c.ws !== ws) return;
+    const match = /^demo:(\d+)$/.exec(data.toString());
+    if (match) pulses.push({ id: c.id, seq: Number(match[1]), at: Date.now() });
   });
   ws.on("error", (err) => {
     if (c.ws === ws)
@@ -327,6 +333,7 @@ try {
   const raw = {
     started,
     stalls,
+    pulses,
     revision: opts.revision,
     probes,
     recoveries,

@@ -127,6 +127,13 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
         { seq: 4 },
         { type: "commentary", ballSeq: 4 },
       ]);
+    const signals = await Promise.all(
+      connections.map((ws) => once(ws, "ping")),
+    );
+    expect(signals.map(([data]) => data.toString())).toEqual(
+      connections.map(() => "demo:4"),
+    );
+    expect(frames.every((list) => list.length === 5)).toBe(true);
   } finally {
     release();
     connections.forEach((ws) => ws.terminate());
