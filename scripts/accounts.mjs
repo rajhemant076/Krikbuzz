@@ -179,7 +179,7 @@ try {
         .getByRole("textbox", { name: "Question" })
         .fill("What is the score?");
       await page.getByRole("button", { name: "Ask", exact: true }).click();
-      await page.getByText(/after .* overs/).waitFor();
+      await page.getByText(/after .* overs?\b/).waitFor();
       await page.screenshot({ path: "test-results/ask.png", fullPage: true });
       assert.ok(
         await page.evaluate(

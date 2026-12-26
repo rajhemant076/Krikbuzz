@@ -70,6 +70,86 @@ const patterns: Partial<Record<Intent, RegExp>> = {
   score: /\b(score|total|how many runs|runs so far|overs (played|bowled))\b/i,
 };
 
+type Boundary = "sixes" | "fours" | "boundaries";
+function boundaryCount(balls: Delivery[], kind: Boundary) {
+  const count = balls.filter((b) =>
+    kind === "boundaries"
+      ? b.batRuns === 4 || b.batRuns === 6
+      : b.batRuns === (kind === "sixes" ? 6 : 4),
+  ).length;
+  const singular = { sixes: "six", fours: "four", boundaries: "boundary" };
+  return count + " " + (count === 1 ? singular[kind] : kind);
+}
+
+// The model classifies a statistic. Only local code can bind its population.
+function resolveQuestion(q: string, m: Match) {
+  const first = /\b(first|1st) innings\b|\bindia\b/.test(q);
+  const second = /\b(second|2nd) innings\b|\baustralia\b/.test(q);
+  const current =
+    /\b(?:this|current) innings\b|\b(?:batting|current|this) team\b/.test(q);
+  const innings = first ? 1 : second ? 2 : m.innings;
+  if (
+    (first && second) ||
+    innings > m.innings ||
+    (current && innings !== m.innings)
+  )
+    return;
+  const matches = (Object.keys(patterns) as Intent[]).filter((key) =>
+    patterns[key]?.test(q),
+  );
+  const counts = matches.filter(
+    (i): i is Boundary => i === "sixes" || i === "fours" || i === "boundaries",
+  );
+  if (counts.length > 1) return;
+  const leader = matches.includes("top");
+  if (
+    leader &&
+    matches.some((i) => i !== "top" && i !== "score" && i !== counts[0])
+  )
+    return;
+  if (
+    counts.length &&
+    matches.some(
+      (i) =>
+        i !== "top" &&
+        i !== counts[0] &&
+        !(i === "score" && /\btotal\b/.test(q)),
+    )
+  )
+    return;
+  if (!leader && !counts.length && matches.length > 1) {
+    const compatible =
+      (matches.every(
+        (i) => i === "required" || i === "rate" || i === "target",
+      ) &&
+        matches.includes("required")) ||
+      matches.every((i) => i === "over" || i === "score") ||
+      matches.every((i) => i === "target" || i === "score");
+    if (!compatible) return;
+  }
+  const intent = counts.at(0) ?? matches.at(0);
+  if (!intent || (matches.includes("over") && intent !== "over")) return;
+  if (
+    /\bhow many runs (did|has|by)\b/.test(q) &&
+    !(first || second || current || leader || /\bteam\b/.test(q))
+  )
+    return;
+  if (/\bhow many wickets (did|has|by)\b/.test(q) && !/\blost\b/.test(q))
+    return;
+  const gameWide =
+    !first &&
+    !second &&
+    !current &&
+    !/\bteam\b/.test(q) &&
+    (leader || counts.length > 0);
+  return {
+    intent,
+    innings,
+    gameWide,
+    leaderCount: leader ? counts[0] : undefined,
+  };
+}
+
 export async function answer(
   db: Pool,
   m: Match,
@@ -81,6 +161,9 @@ export async function answer(
     .replace(/[-‐‑–—]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
+    .replace(/\bteam (?:currently |now )?batting\b/g, "batting team")
+    .replace(/\b(?:what|who)[’']s\b/g, (word) => word.slice(0, -2) + " is")
+    .replace(/\b(?:team|india|australia)[’']s\b/g, (word) => word.slice(0, -2))
     .replace(
       /\b(?:leading|top|highest scoring) (?:batter|batsman)\b/g,
       "top scorer",
@@ -99,10 +182,9 @@ export async function answer(
     )
   )
     return refusal;
-  const expected = (Object.keys(patterns) as Intent[]).find((intent) =>
-    patterns[intent]?.test(q),
-  );
-  if (patterns.over?.test(q) && expected !== "over") return refusal;
+  const parsed = resolveQuestion(q, m);
+  if (!parsed) return refusal;
+  const { intent, innings, gameWide, leaderCount } = parsed;
   const stripped = q.replace(
     /\b(1st|2nd) innings\b|\bover \d+\b|\b\d+(st|nd|rd|th) over\b/g,
     "",
@@ -110,7 +192,7 @@ export async function answer(
   if (/\d/.test(stripped) || /\b(and|or)\b/.test(q)) return refusal;
   const inferred = await model(
     "ask",
-    'Identify one current game fact. Return {"intent":"top"} for leading batter, score for innings totals, wickets for wickets lost, rate for current run rate, required for required run rate, target for chase, last for latest delivery, boundaries for total fours plus sixes, sixes or fours for separate counts, over for requested over runs, unknown for unsupported or ambiguous questions. Return only the intent.',
+    'Identify one current game fact. Return {"intent":"top"} for leading batter, score for innings totals, wickets for wickets lost, rate for current run rate, required for required run rate, target for chase, last for latest delivery, boundaries for fours plus sixes, sixes or fours for separate counts (including counts by the top scorer), over for requested over runs, unknown for unsupported or ambiguous questions. Return only the intent.',
     { question },
   )
     .then((value) => schema.parse(value).intent)
@@ -123,47 +205,20 @@ export async function answer(
     )
   )
     return refusal;
-  if (
-    /\b(who|which)\b/.test(q) &&
-    expected &&
-    expected !== "top" &&
-    expected !== "last"
-  )
+  if (/\b(who|which)\b/.test(q) && intent !== "top" && intent !== "last")
     return refusal;
   if (
     inferred &&
-    expected &&
-    inferred !== expected &&
-    !(expected === "over" && inferred === "score")
+    inferred !== intent &&
+    !(intent === "over" && inferred === "score")
   )
     return refusal;
   if (
-    /\b(how many runs (did|has|by)|how many wickets (did|has|by)|against|versus|yesterday|innings break|test match|ipl|world cup|player of|boundary length|fastest|slowest|opener|lowest|best bowler|bowling figures|maiden|hat.trick|highest partnership)\b/.test(
+    /\b(against|versus|yesterday|innings break|test match|ipl|world cup|player of|boundary length|fastest|slowest|opener|lowest|best bowler|bowling figures|maiden|hat.trick|highest partnership)\b/.test(
       q,
     )
   )
     return refusal;
-  const intent = expected ?? inferred;
-  if (
-    !intent ||
-    intent === "unknown" ||
-    (!expected &&
-      (!/\b(cricket|runs?|scorer|leader|batting|scoreboard|wickets?|overs?)\b/.test(
-        q,
-      ) ||
-        intent === "over"))
-  )
-    return refusal;
-  const first = /\b(first|1st) innings\b|\bindia\b/.test(q);
-  const second = /\b(second|2nd) innings\b|\baustralia\b/.test(q);
-  if (first && second) return refusal;
-  const gameWide =
-    !first &&
-    !second &&
-    !/\b(this|current) innings\b/.test(q) &&
-    ["top", "sixes", "fours", "boundaries"].includes(intent);
-  const innings = first ? 1 : second ? 2 : m.innings;
-  if (innings > m.innings) return refusal;
   const result = await db.query<{ event: Delivery }>(
     "SELECT event FROM balls WHERE match_id=$1 AND event->>'gameNo'=$2 AND seq<=$3 ORDER BY seq",
     [m.id, m.gameNo, m.lastSeq],
@@ -178,7 +233,8 @@ export async function answer(
     ? "This game"
     : (innings === 1 ? m.home : m.away) + " · innings " + innings;
   let fact: string;
-  switch (intent) {
+  const statistic = leaderCount ? "top" : intent;
+  switch (statistic) {
     case "top": {
       const scores = new Map<string, number>();
       for (const b of balls)
@@ -188,6 +244,20 @@ export async function answer(
       const leaders = [...scores]
         .filter(([, r]) => r === high)
         .map(([name]) => name);
+      if (leaderCount) {
+        fact = leaders
+          .map(
+            (name) =>
+              name +
+              " — " +
+              boundaryCount(
+                balls.filter((b) => b.batter === name),
+                leaderCount,
+              ),
+          )
+          .join(", ");
+        break;
+      }
       fact =
         "Top scorer" +
         (leaders.length > 1 ? "s" : "") +
@@ -206,7 +276,7 @@ export async function answer(
         state.wickets +
         " after " +
         overs(state.legalBalls) +
-        " overs";
+        (state.legalBalls === 6 ? " over" : " overs");
       break;
     case "wickets":
       fact =
@@ -245,7 +315,7 @@ export async function answer(
             (state.target - state.runs) +
             " needed from " +
             (m.oversLimit * 6 - state.legalBalls) +
-            " balls");
+            (m.oversLimit * 6 - state.legalBalls === 1 ? " ball" : " balls"));
       break;
     case "last":
       fact =
@@ -257,20 +327,13 @@ export async function answer(
           ? "bowled"
           : (last.extra ?? last.runs + " run" + (last.runs === 1 ? "" : "s")));
       break;
-    case "boundaries": {
-      const count = balls.filter(
-        (b) => b.batRuns === 4 || b.batRuns === 6,
-      ).length;
-      fact = count + (count === 1 ? " boundary" : " boundaries");
-      break;
-    }
+    case "boundaries":
     case "sixes":
     case "fours":
-      fact =
-        balls.filter((b) => b.batRuns === (intent === "sixes" ? 6 : 4)).length +
-        " " +
-        intent;
+      fact = boundaryCount(balls, statistic);
       break;
+    default:
+      return refusal;
     case "over": {
       const number = q.match(/over (\d+)|(\d+)(?:st|nd|rd|th) over/);
       const over = number
@@ -280,12 +343,14 @@ export async function answer(
           : last.over;
       const batch = balls.filter((b) => b.over === over);
       if (!batch.length) return refusal;
+      const runs = batch.reduce((sum, b) => sum + b.runs, 0);
       fact =
         "Over " +
         over +
         " — " +
-        batch.reduce((sum, b) => sum + b.runs, 0) +
-        " runs including extras" +
+        runs +
+        (runs === 1 ? " run" : " runs") +
+        " including extras" +
         (batch.filter((b) => b.legal).length === 6 ? "" : " (partial)");
       break;
     }

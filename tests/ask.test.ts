@@ -5,6 +5,78 @@ import { repository } from "../server/db.js";
 import { advance } from "../server/simulator.js";
 import type { Model } from "../server/ai.js";
 it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "keeps team, current innings and top-scorer counts separate during a chase",
+  () =>
+    isolatedDatabase(async (db) => {
+      await db.query("UPDATE matches SET overs_limit=1");
+      for (const roll of [0.999, 0.9, 0.5, 0.5, 0.5, 0.5, 0.2, 0.5]) {
+        await db.query("UPDATE matches SET next_due=now()");
+        await advance(db, () => roll);
+      }
+      const m = (await repository(db).matches())[0];
+      const offline: Model = async () => {
+        throw Error("offline");
+      };
+      for (const [question, intent, expected] of [
+        [
+          "How many boundaries has the batting team hit?",
+          "boundaries",
+          "Australia · innings 2 · 0 boundaries.",
+        ],
+        [
+          "How many sixes has the current team hit?",
+          "sixes",
+          "Australia · innings 2 · 0 sixes.",
+        ],
+        [
+          "How many fours has the team currently batting hit?",
+          "fours",
+          "Australia · innings 2 · 0 fours.",
+        ],
+        ["How many runs did India score?", "score", "India · innings 1 · 14/0"],
+        [
+          "How many runs has Australia scored?",
+          "score",
+          "Australia · innings 2 · 1/0",
+        ],
+        ["How many sixes has the top scorer hit?", "sixes", "A. Rao — 1 six."],
+        [
+          "India’s top scorer's boundary count?",
+          "boundaries",
+          "A. Rao — 2 boundaries.",
+        ],
+        [
+          "How many boundaries in the match?",
+          "boundaries",
+          "This game · 2 boundaries.",
+        ],
+        ["How many sixes has Australia's top scorer hit?", "sixes", "0 sixes."],
+      ]) {
+        for (const model of [offline, async () => ({ intent })])
+          expect(await answer(db, m, question, model), question).toContain(
+            expected,
+          );
+        expect(
+          await answer(db, m, question, async () => ({ intent: "wickets" })),
+        ).toBe(refusal);
+      }
+      for (const question of [
+        "How many sixes has India hit in this innings?",
+        "Top scorer wickets?",
+        "Top scorer run rate?",
+        "How many sixes in the last match?",
+        "How many sixes did an unknown batter hit?",
+        "Fours or sixes?",
+        "Top scorer's last ball?",
+        "How many runs did India score in the second innings?",
+        "How many runs did the bowler score?",
+      ]) {
+        for (const model of [offline, async () => ({ intent: "top" })])
+          expect(await answer(db, m, question, model), question).toBe(refusal);
+      }
+    }),
+);
+it.skipIf(!process.env.TEST_DATABASE_URL)(
   "pins the question to a stored sequence, excludes extras, handles ties, and discards invented answers",
   () =>
     isolatedDatabase(async (db) => {
@@ -52,6 +124,14 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         await answer(db, m, "What is the score in the first innings?", offline),
       ).toContain("9/0");
       const earlier = { ...m, lastSeq: 3 };
+      expect(
+        await answer(
+          db,
+          earlier,
+          "How many sixes has the top scorer hit?",
+          offline,
+        ),
+      ).toContain("A. Rao — 0 sixes, V. Singh — 0 sixes");
       for (const q of [
         "Which batter has scored the most runs?",
         "Who is the leading batter?",
