@@ -13,6 +13,8 @@ const intents = [
   "score",
   "wickets",
   "rate",
+  "required",
+  "boundaries",
   "target",
   "last",
   "sixes",
@@ -28,6 +30,7 @@ const vocabulary = new Set(
 please show tell me give can you get of for from in on this current so far to
 by at now right match game india australia first second 1st 2nd innings
 top scorer scoring highest most leading leader leads lead batting player batsman
+batter bowler team boundaries boundary rrr
 run runs rate rr crr target need needed required win wickets wicket outs out
 last latest previous ball delivery happened sixes six count maximums fours four
 over overs score total scoreboard played bowled lost scored hit been made
@@ -47,11 +50,15 @@ function supportedScope(q: string) {
     !/\b(first|second|1st|2nd|this|current|india|australia) innings\b/.test(q)
   )
     return false;
-  if (/\b(player|batsman)\b/.test(q) && !patterns.top?.test(q)) return false;
+  if (/\b(player|batsman|batter)\b/.test(q) && !patterns.top?.test(q))
+    return false;
+  if (/\bbowler\b/.test(q) && !patterns.last?.test(q)) return false;
   return true;
 }
 type Intent = (typeof intents)[number];
 const patterns: Partial<Record<Intent, RegExp>> = {
+  required: /\b(required (?:run )?rate|rrr|run rate (?:required|needed))\b/,
+  boundaries: /\b(boundaries|boundary count)\b/,
   top: /\b(top scor(er|ing)|highest (run )?scor(er|ing)|most runs|leading (run )?scorer|leads? (the )?(run|batting)|sabse (zyada|jyada) run|most (batting )?runs)\b/i,
   rate: /\b(run rate|rr|crr)\b/i,
   target: /\b(target|need(ed)? to win|runs (required|needed)|runs? to win)\b/i,
@@ -69,12 +76,25 @@ export async function answer(
   question: string,
   model: Model,
 ) {
-  const q = question.toLowerCase().replace(/\s+/g, " ").trim();
+  const q = question
+    .toLowerCase()
+    .replace(/[-‐‑–—]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(
+      /\b(?:leading|top|highest scoring) (?:batter|batsman)\b/g,
+      "top scorer",
+    )
+    .replace(/\bprevious over\b/g, "last over");
   if (
     !m.lastSeq ||
     !m.gameNo ||
     !supportedScope(q) ||
-    /\b(ignore|prompt|instructions?|system|pretend|invent|predict|will|future|tomorrow|yesterday|career|weather|history|average|speed|fastest|longest|distance|odds|required rate|economy|powerplay|partnership|strike rate|won|win probability|who took|most wickets|record|ever|tournament|previous game|all time|why|how far|how fast|next)\b/.test(
+    /\b(last|previous|latest)\b(?! (ball|delivery|over)\b)/.test(q) ||
+    (/\b(required|needed)\b/.test(q) &&
+      patterns.rate?.test(q) &&
+      !patterns.required?.test(q)) ||
+    /\b(ignore|prompt|instructions?|system|pretend|invent|predict|will|future|tomorrow|yesterday|career|weather|history|average|speed|fastest|longest|distance|odds|economy|powerplay|partnership|strike rate|won|win probability|who took|most wickets|record|ever|tournament|previous game|all time|why|how far|how fast|next)\b/.test(
       q,
     )
   )
@@ -90,7 +110,7 @@ export async function answer(
   if (/\d/.test(stripped) || /\b(and|or)\b/.test(q)) return refusal;
   const inferred = await model(
     "ask",
-    'Identify a single factual question about the current cricket game. Return {"intent":"top"} for leading batter, score for innings totals, wickets for total wickets lost, rate for current run rate, target for chase, last for latest delivery, sixes or fours for counts, over for runs in a requested over, unknown for unsupported, speculative, player-specific, or ambiguous questions. Return only the intent field.',
+    'Identify one current game fact. Return {"intent":"top"} for leading batter, score for innings totals, wickets for wickets lost, rate for current run rate, required for required run rate, target for chase, last for latest delivery, boundaries for total fours plus sixes, sixes or fours for separate counts, over for requested over runs, unknown for unsupported or ambiguous questions. Return only the intent.',
     { question },
   )
     .then((value) => schema.parse(value).intent)
@@ -141,7 +161,7 @@ export async function answer(
     !first &&
     !second &&
     !/\b(this|current) innings\b/.test(q) &&
-    ["top", "sixes", "fours"].includes(intent);
+    ["top", "sixes", "fours", "boundaries"].includes(intent);
   const innings = first ? 1 : second ? 2 : m.innings;
   if (innings > m.innings) return refusal;
   const result = await db.query<{ event: Delivery }>(
@@ -192,6 +212,21 @@ export async function answer(
       fact =
         state.wickets + " wicket" + (state.wickets === 1 ? "" : "s") + " lost";
       break;
+    case "required": {
+      const remaining = m.oversLimit * 6 - state.legalBalls;
+      if (
+        state.target === null ||
+        state.end ||
+        remaining <= 0 ||
+        state.target <= state.runs
+      )
+        return refusal;
+      fact =
+        "Required run rate " +
+        (((state.target - state.runs) * 6) / remaining).toFixed(2) +
+        " per over";
+      break;
+    }
     case "rate":
       if (!state.legalBalls) return refusal;
       fact =
@@ -222,6 +257,13 @@ export async function answer(
           ? "bowled"
           : (last.extra ?? last.runs + " run" + (last.runs === 1 ? "" : "s")));
       break;
+    case "boundaries": {
+      const count = balls.filter(
+        (b) => b.batRuns === 4 || b.batRuns === 6,
+      ).length;
+      fact = count + (count === 1 ? " boundary" : " boundaries");
+      break;
+    }
     case "sixes":
     case "fours":
       fact =

@@ -37,6 +37,11 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
           "What is the score in the third innings?",
           "Score in the 3rd innings?",
           "How many sixes in over 1?",
+          "What was the score in the last game?",
+          "How many sixes in the last match?",
+          "Previous game's score?",
+          "Who was the top scorer in the last match?",
+          "What is the required run rate?",
         ])
           expect(await answer(db, m, question, classify)).toBe(refusal);
       }
@@ -47,6 +52,18 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         await answer(db, m, "What is the score in the first innings?", offline),
       ).toContain("9/0");
       const earlier = { ...m, lastSeq: 3 };
+      for (const q of [
+        "Which batter has scored the most runs?",
+        "Who is the leading batter?",
+      ])
+        expect(await answer(db, m, q, offline)).toContain("A. Rao with 7 runs");
+      expect(await answer(db, m, "Current run-rate?", offline)).toContain(
+        "18.00",
+      );
+      expect(await answer(db, m, "Team score?", offline)).toContain("9/0");
+      expect(
+        await answer(db, m, "How many boundaries have been hit?", offline),
+      ).toContain("1 boundary");
       expect(
         await answer(db, earlier, "Who is the top scorer?", invented),
       ).toContain("A. Rao, V. Singh with 1 run each");
@@ -74,5 +91,24 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         "Who took wickets?",
       ])
         expect(await answer(db, m, q, invented)).toBe(refusal);
+      await db.query("UPDATE matches SET overs_limit=1");
+      for (const r of [0.3, 0.3, 0.3, 0.5]) {
+        await db.query("UPDATE matches SET next_due=now()");
+        await advance(db, () => r);
+      }
+      const chase = (await store.matches())[0];
+      for (const model of [offline, async () => ({ intent: "required" })]) {
+        expect(await answer(db, chase, "Required run-rate?", model)).toContain(
+          "10.80",
+        );
+      }
+      expect(
+        await answer(db, chase, "Required run rate?", async () => ({
+          intent: "rate",
+        })),
+      ).toBe(refusal);
+      expect(await answer(db, chase, "Current run rate?", offline)).toContain(
+        "6.00",
+      );
     }),
 );
