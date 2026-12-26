@@ -43,7 +43,7 @@ function peer(
       };
       frame = frame.slice(0, -1) + ',"timing":' + JSON.stringify(timing) + "}";
     }
-    ws.send(frame);
+    ws.send(frame, { compress: true });
     last = seq;
   }
   async function drain() {
@@ -100,7 +100,19 @@ export function liveHub(
   readChat?: (id: string) => Promise<ChatMessage[]>,
   readRecaps?: (id: string) => Promise<import("../shared/recap.js").Recap[]>,
 ) {
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  const sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: 4096,
+    // Reduce synchronized scorecard bursts without sharing compression state
+    // between messages. Plain WebSocket clients keep the same JSON contract.
+    perMessageDeflate: {
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+      zlibDeflateOptions: { level: 1, memLevel: 4, windowBits: 10 },
+      threshold: 256,
+      concurrencyLimit: 4,
+    },
+  });
   const peers = new Map<WebSocket, Peer>();
   // Connections at the same cursor share a single in-flight database read.
   // Never retain settled pages: later reads must include newly committed balls.
@@ -139,7 +151,7 @@ export function liveHub(
         ws.readyState === WebSocket.OPEN &&
         ws.bufferedAmount < 256 * 1024
       )
-        ws.send(payload);
+        ws.send(payload, { compress: false });
   }
   const boundaries = new WeakMap<IncomingMessage, number>();
   sockets.on("headers", (headers, req) => {
@@ -176,7 +188,7 @@ export function liveHub(
           ws.readyState === WebSocket.OPEN &&
           ws.bufferedAmount < 256 * 1024
         )
-          ws.send(frame);
+          ws.send(frame, { compress: false });
       }
     } catch {
       console.warn("Leaderboard refresh failed");
@@ -229,14 +241,16 @@ export function liveHub(
             .then((recaps) => {
               for (const recap of recaps)
                 if (ws.readyState === WebSocket.OPEN)
-                  ws.send(JSON.stringify(recap));
+                  ws.send(JSON.stringify(recap), { compress: false });
             })
             .catch(() => console.warn("Summary history unavailable"));
         if (readChat)
           void readChat(id)
             .then((messages) => {
               if (ws.readyState === WebSocket.OPEN)
-                ws.send(JSON.stringify({ type: "chat_history", messages }));
+                ws.send(JSON.stringify({ type: "chat_history", messages }), {
+                  compress: false,
+                });
             })
             .catch(() => ws.close(1011, "Chat history unavailable"));
       });

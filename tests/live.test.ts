@@ -47,22 +47,34 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
     { length: 8 },
     (_, i) =>
       new WebSocket(url, {
+        perMessageDeflate: i !== 1,
         headers: i === 0 ? { "X-Delivery-Timing": "1" } : {},
       }),
   );
   const frames: unknown[][] = connections.map(() => []);
+  const bytes = connections.map(() => 0);
   try {
     await Promise.all(
       connections.map((ws, i) => {
+        ws.on("upgrade", (res) => {
+          res.socket.on("data", (chunk) => {
+            bytes[i] += chunk.length;
+          });
+        });
         ws.on("message", (data) => frames[i].push(JSON.parse(data.toString())));
         return once(ws, "open");
       }),
     );
     expect(reads).toBe(1);
+    expect(connections[1].extensions).toBe("");
+    expect(connections[2].extensions).toBe("permessage-deflate");
     release();
     await expect
       .poll(() => frames.every((list) => list.length === 1))
       .toBe(true);
+    expect(bytes[2]).toBeGreaterThan(0);
+    expect(bytes[2]).toBeLessThan(bytes[1]);
+    bytes.fill(0);
     notify(second);
     await expect
       .poll(() => frames.every((list) => list.length === 2))
@@ -82,6 +94,8 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
     ]);
     for (const normal of frames.slice(1))
       expect(normal).toEqual([first, second]);
+    expect(bytes[2]).toBeGreaterThan(0);
+    expect(bytes[2]).toBeLessThan(bytes[1]);
   } finally {
     release();
     connections.forEach((ws) => ws.terminate());
