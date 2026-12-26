@@ -14,7 +14,13 @@ The production build creates a versioned service worker for public assets only. 
 
 The public site still uses [Render Free](https://render.com/docs/free), which can suspend simulation after inactivity. The [Oracle VM deployment guide](deploy/README.md) covers a separate continuously running setup, backups and a 16-minute idle cadence check. The VM configuration does not migrate the live database or provision resources.
 
-[Phase 7 dual-hub benchmark](docs/evidence/phase7-hosted.json) · [Phase 6 walkthrough and architecture](docs/phase6.md)
+[Reproduce the 50-client benchmark](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
+
+## Questions to try
+
+During the chase, compare “How many boundaries has the batting team hit?” with “How many boundaries in the match?” The first uses the batting side's current innings. The second includes both sides. “How many runs did India score?” selects India's innings. “How many sixes has the top scorer hit?” compares batter runs excluding extras, then counts sixes separately for each joint leader. The server refuses ambiguous or conflicting scopes.
+
+The commentary worker reads only earlier deliveries of the same game, innings and over when adding streaks or completed-over totals. A wide counts toward the total and breaks a dot-ball streak. A delayed job cannot use a later ball to describe an earlier event.
 
 ## Private opening picks and commentary
 
