@@ -1,5 +1,27 @@
 # Public benchmark evidence
 
+## Phase 17 · staggered delivery
+
+Both Phase 16 hubs reached their send checkpoints for ball 20,238 within 37 ms. The hosted maximum on that ball was 233 ms, while the PC had 44 late or uncertain receipts. The simultaneous slowdown affected both hubs on one path. The traces cannot identify which hop caused it.
+
+[Phase 17 application](https://github.com/rajhemant076/Krikbuzz/commit/fe48769cea5528a2748e17a97a7a9e532d7fcfd2) · [CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51979817179) · [Hosted benchmark](https://github.com/rajhemant076/Krikbuzz/actions/runs/51979817236)
+
+The publisher and Redis subscriber now stagger groups of writes. One timer per active room limits catch-up bursts and each hub stops deliberately spacing writes after 64 ms of elapsed hub time. A following event flushes prior writes. The browser starts history recovery sooner and retries an empty read once. Browser recovery contributes no samples to the WebSocket benchmark.
+
+Each run on December 26, 2026 used 50 connections, 100 steady balls, two hubs and 10 reconnects. Live counts include receipts during recovery. Latency includes clock uncertainty. Replay is measured separately.
+
+| Raw traces | Live receipts | p95 | Maximum | Late or uncertain | Replayed | Slowest replay | Sequence errors |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [GitHub](phase17-hosted.json) | 5,700 | 252 ms | 332 ms | 0 | 50 | 810 ms | 0 |
+| [PC with probes](phase17-local.json) | 5,700 | 329 ms | 396 ms | 0 | 50 | 614 ms | 0 |
+| [PC without probes](phase17-repeat.json) | 5,700 | 379 ms | 1,476 ms | 2 | 50 | 581 ms | 0 |
+
+All 85 steady balls shared by the first two runs passed on both paths. The standalone repeat failed for clients 8 and 13 on sequence 20,881. Those sends reached the pre-write checkpoint at 8 and 33 ms, but arrived with conservative upper bounds of 1,325 and 1,476 ms. The fastest of the 50 receivers had an 863 ms upper bound on that ball.
+
+The optional [network observer](../../scripts/observe-path.ps1) ran alongside the first PC measurement. Between the estimated start of measured live traffic and the final receipt, 25 of 409 gateway probes returned no usable reply. Successful probes had a 26 ms p95. All 129 health requests succeeded, with p95 231 ms including polling overhead. [Raw observations](phase17-path.json) omit addresses. Missing ICMP replies do not prove TCP loss. The repeat ran at a different time, so these observations cannot establish causation.
+
+Run `node docs/evidence/compare-paths.mjs 17` to compare the overlap. Run `node scripts/check-evidence.mjs docs/evidence/phase17-repeat.json` to reproduce the two deadline failures.
+
 ## Phase 16
 
 [Measured revision](https://github.com/rajhemant076/Krikbuzz/commit/99d83bb2edf6e16ff9c504462354360b140cb003) · [CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51977706896) · [Hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51977886910) · [Ask and real Groq moderation checks](phase16-ai.md)
