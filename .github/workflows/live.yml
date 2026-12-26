@@ -9,7 +9,7 @@ on:
         default: render
   push:
     branches: [main]
-    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs']
+    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs', 'server/live.ts']
 permissions:
   contents: read
 concurrency: public-live-test

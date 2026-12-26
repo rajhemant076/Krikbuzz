@@ -96,6 +96,25 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
       expect(normal).toEqual([first, second]);
     expect(bytes[2]).toBeGreaterThan(0);
     expect(bytes[2]).toBeLessThan(bytes[1]);
+    const third = generate(second.scoreAfter, 5, 3, () => 0.5);
+    const fourth = generate(third.scoreAfter, 5, 4, () => 0.5);
+    notify(third);
+    notify(fourth);
+    hub.publish("demo", {
+      type: "commentary",
+      ballSeq: 4,
+      commentary: "Four",
+      source: "ai",
+    });
+    await expect
+      .poll(() => frames.every((list) => list.length === 5))
+      .toBe(true);
+    for (const list of frames)
+      expect(list.slice(2)).toMatchObject([
+        { seq: 3 },
+        { seq: 4 },
+        { type: "commentary", ballSeq: 4 },
+      ]);
   } finally {
     release();
     connections.forEach((ws) => ws.terminate());

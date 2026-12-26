@@ -128,18 +128,42 @@ export function liveHub(
     return read;
   };
   const bus = relay(deliver);
+  // A large room otherwise sends every frame in a single burst. Bound the
+  // scheduled spread independently of room size, even without compression.
+  // Flush before a following event so commentary cannot overtake its ball.
+  const pending = new Map<string, () => void>();
+  function fanout(id: string, seq: number, frame: string, dispatch: Dispatch) {
+    const room = Array.from(peers.values()).filter((p) => p.match === id);
+    const waves = Math.min(5, Math.ceil(room.length / 6));
+    const timers: NodeJS.Timeout[] = [];
+    let next = 0;
+    function send() {
+      for (let i = next; i < room.length; i += waves)
+        room[(i + seq) % room.length].advance(seq, frame, dispatch);
+      if (++next === waves) pending.delete(id);
+    }
+    if (!waves) return;
+    send();
+    if (waves === 1) return;
+    pending.set(id, () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      while (next < waves) send();
+    });
+    for (let i = 1; i < waves; i++)
+      timers.push(setTimeout(send, i * 8).unref());
+  }
   function deliver(
     id: string,
     event: Broadcast,
     publishedAtMs?: number,
     path: Dispatch["path"] = "redis",
   ) {
+    pending.get(id)?.();
     if (event.type === "refresh") return void refreshBoard(id, event.gameNo);
     if (event.type === "ball") {
       const dispatch: Dispatch = { publishedAtMs, hubAtMs: Date.now(), path };
       const frame = JSON.stringify(event);
-      for (const p of peers.values())
-        if (p.match === id) p.advance(event.seq, frame, dispatch);
+      fanout(id, event.seq, frame, dispatch);
       if (completed(event) || event.scoreAfter.end)
         void refreshBoard(id, event.gameNo);
       return;
@@ -182,6 +206,7 @@ export function liveHub(
       const rows = await readBoard(id);
       if (versions.get(id) !== version || !rows.length) return;
       const frame = JSON.stringify({ type: "leaderboard", gameNo, rows });
+      pending.get(id)?.();
       for (const [ws, p] of peers) {
         if (
           p.match === id &&
@@ -267,7 +292,8 @@ export function liveHub(
       const heads = new Map(
         (await store.matches()).map((m) => [m.id, m.lastSeq]),
       );
-      for (const p of peers.values()) p.advance(heads.get(p.match) ?? 0);
+      for (const p of peers.values())
+        if (!pending.has(p.match)) p.advance(heads.get(p.match) ?? 0);
     } catch {
       /* transient database failure, retry at next check */
     } finally {
@@ -287,6 +313,7 @@ export function liveHub(
   repair.unref();
   heartbeat.unref();
   server.once("close", () => {
+    for (const flush of pending.values()) flush();
     clearInterval(heartbeat);
     clearInterval(repair);
     off?.();
