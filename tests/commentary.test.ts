@@ -1,5 +1,17 @@
 import { it, expect } from "vitest";
-import { narrator, commentaryWorker } from "../server/commentary.js";
+import { narrator, commentaryWorker, matchLine } from "../server/commentary.js";
+it("adds the actual chase equation, target and over without promising a free hit after victory", () => {
+  const shot = generate({ ...initial(1, 10), legalBalls: 5 }, 2, 6, () => 0.9);
+  expect(matchLine("Four.", shot, 2)).toBe("Four. 6 needed from 6 balls.");
+  const win = generate(initial(1, 1), 2, 1, () => 0.05);
+  expect(matchLine("No-ball. Free hit to follow.", win, 2)).toBe(
+    "No-ball. Target reached!",
+  );
+  const last = generate({ ...initial(), legalBalls: 5 }, 1, 6, () => 0.5);
+  expect(matchLine("One.", last, 1)).toBe("One. Target set at 2.");
+  const over = generate({ ...initial(), legalBalls: 5 }, 2, 6, () => 0.5);
+  expect(matchLine("One.", over, 2)).toContain("End of over 1.");
+});
 import { generate, initial } from "../server/cricket.js";
 import { advance } from "../server/simulator.js";
 import { isolatedDatabase } from "./database.js";

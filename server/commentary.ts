@@ -115,6 +115,51 @@ export function narrator(model: Model, db?: Pool) {
   };
 }
 const openings = ["", "{bowler} to {batter} —", "From {bowler} —"];
+// Context stays outside the reusable template. No score or target can leak
+// from a previous game into this delivery.
+export function matchLine(line: string, b: Delivery, limit: number) {
+  const s = b.scoreAfter;
+  if (s.end) {
+    const base = line
+      .replace(
+        /Free hit to follow\.|Free hit coming up after a no-ball from (.+)\./,
+        (_, bowler) => (bowler ? "No-ball from " + bowler + "." : ""),
+      )
+      .trim();
+    if (s.end === "chased") return base + " Target reached!";
+    if (s.target !== null)
+      return (
+        base +
+        (s.target === s.runs + 1 ? " Match tied." : " The chase falls short.")
+      );
+    return base + " Target set at " + (s.runs + 1) + ".";
+  }
+  const endOver = b.legal && s.legalBalls % 6 === 0;
+  if (
+    s.target !== null &&
+    (b.runs >= 4 || b.wicket || endOver || limit * 6 - s.legalBalls <= 6)
+  ) {
+    const left = limit * 6 - s.legalBalls;
+    return (
+      line +
+      " " +
+      (s.target - s.runs) +
+      " needed from " +
+      left +
+      (left === 1 ? " ball." : " balls.")
+    );
+  }
+  if (endOver) return line + " End of over " + b.over + ".";
+  if (b.extra === "wide" && s.freeHit)
+    return line + " The free hit carries over.";
+  if (
+    !b.extra &&
+    s.runs >= 50 &&
+    Math.floor(s.runs / 50) > Math.floor((s.runs - b.runs) / 50)
+  )
+    return line + " The team reaches " + Math.floor(s.runs / 50) * 50 + ".";
+  return line;
+}
 const closings = [
   "",
   "That makes it {score}.",
@@ -140,17 +185,22 @@ export function commentaryWorker(
       event: Delivery;
       attempts: number;
       recent: boolean;
+      overs_limit: number;
     }>(`
  WITH jobs AS (
  SELECT match_id,seq FROM commentary WHERE line IS NULL AND due<=clock_timestamp()
  ORDER BY seq DESC LIMIT 24 FOR UPDATE SKIP LOCKED)
  UPDATE commentary c SET attempts=c.attempts+1,due=clock_timestamp()+interval '15 seconds'
  FROM jobs j JOIN balls b USING(match_id,seq) JOIN matches m ON m.id=j.match_id
- WHERE c.match_id=j.match_id AND c.seq=j.seq RETURNING c.match_id,c.seq,c.attempts,b.event,c.seq>m.last_seq-12 AS recent`);
+ WHERE c.match_id=j.match_id AND c.seq=j.seq RETURNING c.match_id,c.seq,c.attempts,b.event,m.overs_limit,c.seq>m.last_seq-12 AS recent`);
     await Promise.all(
       rows.map(async (job) => {
         try {
-          const line = await generate(job.event);
+          const line = matchLine(
+            await generate(job.event),
+            job.event,
+            job.overs_limit,
+          );
           const updated = await db.query(
             "UPDATE commentary SET line=$3 WHERE match_id=$1 AND seq=$2 AND line IS NULL",
             [job.match_id, job.seq, line],

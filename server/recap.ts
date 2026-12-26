@@ -45,7 +45,11 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
           : home + " won by " + margin + (margin === 1 ? " run." : " runs.");
   const score =
     team +
-    " finished on " +
+    (s.end === "all-out"
+      ? " were bowled out for "
+      : s.end === "chased"
+        ? " completed the chase at "
+        : " finished on ") +
     s.runs +
     "/" +
     s.wickets +
@@ -53,15 +57,28 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
     overs(s.legalBalls) +
     (s.legalBalls === 6 ? " over." : " overs.");
   const highlights = [
-    batter + " scored " + runs + (runs === 1 ? " run." : " runs."),
-    "Over " + over + " yielded " + total + (total === 1 ? " run." : " runs."),
+    runs === 0
+      ? "No batter scored off the bat."
+      : batter +
+        (runs * 2 > s.runs
+          ? " supplied more than half the total with "
+          : " scored ") +
+        runs +
+        (runs === 1 ? " run." : " runs."),
+    "Over " +
+      over +
+      (total >= 11 ? " produced a burst of " : " yielded ") +
+      total +
+      (total === 1 ? " run." : " runs."),
     "Boundaries · " +
       fours +
       (fours === 1 ? " four" : " fours") +
       " and " +
       sixes +
       (sixes === 1 ? " six." : " sixes."),
-    "Extras contributed " + extras + (extras === 1 ? " run." : " runs."),
+    extras === 0
+      ? "The bowlers conceded no extras."
+      : "Extras contributed " + extras + (extras === 1 ? " run." : " runs."),
     dots +
       (dots === 1 ? " legal delivery" : " legal deliveries") +
       " without a run.",
