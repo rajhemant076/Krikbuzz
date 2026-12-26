@@ -16,7 +16,7 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-Phase 14 passed both 50-client tests on the paced release. The maximum live latency bound was 412 ms on the PC and 499 ms on GitHub Actions. Each run verified 5,700 live receipts and 50 ordered replays. The linked evidence also includes the earlier run with one uncertain receipt.
+Phase 16 passed the hosted 50-client test with a maximum of 422 ms. The PC run missed the deadline on one ball, affecting 44 of 5,700 live receipts. Both recovered all 50 missed deliveries in order. See the [isolated Groq and Ask results](docs/evidence/phase16-ai.md) and the paired raw measurements above.
 
 ## Realtime recovery and diagnostics
 

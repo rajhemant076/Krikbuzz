@@ -1,5 +1,20 @@
 # Public benchmark evidence
 
+## Phase 16
+
+[Measured revision](https://github.com/rajhemant076/Krikbuzz/commit/99d83bb2edf6e16ff9c504462354360b140cb003) · [CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/51977706896) · [Hosted acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51977886910) · [Ask and real Groq moderation checks](phase16-ai.md)
+
+On 26 December 2026 each runner measured 50 clients on the same two Render hubs, followed by 10 reconnects. Both received all 50 missed deliveries in sequence. The strict one-second deadline includes clock uncertainty and applies to live receipts only.
+
+| Raw samples | Live receipts | p95 | Maximum | Late or uncertain | Slowest replay | Sequence errors |
+|---|---:|---:|---:|---:|---:|---:|
+| [Hosted](phase16-hosted.json) | 5,700 | 232 ms | 422 ms | 0 | 814 ms | 0 |
+| [PC](phase16-local.json) | 5,700 | 350 ms | 1,823 ms | 44 | 763 ms | 0 |
+
+The PC failed the deadline on sequence 20,238. Of the 97 shared steady balls, the other 96 passed for every client on both paths. On the affected ball, both runs reached the server send checkpoint within 37 ms and all hosted clients received it within 233 ms. On the PC, 41 receipts were definitely late after that checkpoint and three were uncertain. These timings do not identify a specific network hop.
+
+Run `node docs/evidence/compare-paths.mjs 16` for the matched comparison. Recompute the measurements with `node scripts/check-evidence.mjs docs/evidence/phase16-hosted.json` and `node scripts/check-evidence.mjs docs/evidence/phase16-local.json`. The latter reproduces the failing deadline assertion.
+
 ## Phase 14
 
 Both releases used the same public Render URL and the same strict acceptance test. Each runner opened 50 connections across two Redis hubs, measured 100 steady balls, disconnected 10 clients, verified replay and continued live measurement. Replay time is separate from the live deadline. A conservative upper bound of 1,000 ms or more fails the test, including clock uncertainty.
