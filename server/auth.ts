@@ -1,5 +1,6 @@
 import express, { type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
+import { sharedLimit } from "./limits.js";
 import { hash, verify, argon2id } from "argon2";
 import { jwtVerify, SignJWT } from "jose";
 import { randomBytes } from "node:crypto";
@@ -42,6 +43,7 @@ export function authentication(db: Pool, secret = process.env.JWT_SECRET) {
     rateLimit({
       windowMs: 60000,
       limit: 30,
+      store: sharedLimit(db, "auth"),
       standardHeaders: true,
       legacyHeaders: false,
       message: { error: "Too many attempts. Try again in a minute." },

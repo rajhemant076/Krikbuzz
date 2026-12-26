@@ -1,5 +1,6 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
+import { sharedLimit } from "./limits.js";
 import { answer } from "./ask.js";
 import { recentRecaps } from "./recap.js";
 import { createServer } from "node:http";
@@ -41,6 +42,7 @@ export function createApp(
       rateLimit({
         windowMs: 60000,
         limit: 15,
+        store: sharedLimit(db, "ask"),
         keyGenerator: (_req, res) => res.locals.user.id,
         message: { error: "Too many questions. Please wait." },
       }),
