@@ -24,6 +24,7 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
   const server = createServer();
   let notify!: (ball: Delivery) => void;
   let reads = 0;
+  let snapshots = 0;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -47,6 +48,12 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
         notify = fn;
         return () => true;
       },
+    },
+    undefined,
+    undefined,
+    async () => {
+      snapshots++;
+      return [];
     },
   );
   server.listen(0, "127.0.0.1");
@@ -78,12 +85,14 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
       }),
     );
     expect(reads).toBe(1);
+    expect(snapshots).toBe(0);
     expect(connections[1].extensions).toBe("");
     expect(connections[2].extensions).toBe("permessage-deflate");
     release();
     await expect
       .poll(() => frames.every((list) => list.length === 1))
       .toBe(true);
+    expect(snapshots).toBe(connections.length);
     expect(bytes[2]).toBeGreaterThan(0);
     expect(bytes[2]).toBeLessThan(bytes[1]);
     bytes.fill(0);
@@ -127,13 +136,6 @@ it("shares replay reads and sends timing only on opted-in connections", async ()
         { seq: 4 },
         { type: "commentary", ballSeq: 4 },
       ]);
-    const signals = await Promise.all(
-      connections.map((ws) => once(ws, "ping")),
-    );
-    expect(signals.map(([data]) => data.toString())).toEqual(
-      connections.map(() => "demo:4"),
-    );
-    expect(frames.every((list) => list.length === 5)).toBe(true);
   } finally {
     release();
     connections.forEach((ws) => ws.terminate());
