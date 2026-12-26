@@ -20,6 +20,14 @@ testDB(
         }),
       ).rejects.toThrow("fault");
       expect((await store.matches())[0].lastSeq).toBe(0);
+      // A queue failure must roll back the score and delivery together.
+      await db.query(
+        "ALTER TABLE commentary ADD CONSTRAINT reject_test CHECK (seq<>1)",
+      );
+      await expect(advance(db, () => 0.5)).rejects.toThrow(/reject_test/);
+      expect((await store.matches())[0].lastSeq).toBe(0);
+      expect(await store.history("demo", 0)).toEqual([]);
+      await db.query("ALTER TABLE commentary DROP CONSTRAINT reject_test");
       expect(
         (
           await Promise.all(

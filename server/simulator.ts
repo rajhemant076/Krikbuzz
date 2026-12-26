@@ -28,23 +28,37 @@ export async function advance(db: Pool, random = Math.random) {
     const s = event.scoreAfter;
     event.commentary = descriptions(event)[0];
     event.source = "fallback";
+    // One round trip for the durable delivery, both work queues and score.
+    // Settlement runs in the next statement so it sees this over's last ball.
     await tx.query(
-      "INSERT INTO balls(match_id,seq,runs,legal,wicket,event) VALUES('demo',$1,$2,$3,$4,$5)",
-      [event.seq, event.runs, event.legal, event.wicket, event],
-    );
-    await tx.query(
-      "UPDATE matches SET status='live', last_seq=$1, runs=$2, wickets=$3, legal_balls=$4, innings=$5, state=$6, next_due=clock_timestamp()+interval '2 seconds' WHERE id='demo'",
-      [event.seq, s.runs, s.wickets, s.legalBalls, s.innings, s],
+      `WITH delivery AS (
+         INSERT INTO balls(match_id,seq,runs,legal,wicket,event)
+         VALUES ('demo',$1,$2,$3,$4,$5) RETURNING match_id,seq
+       ), queued AS (
+         INSERT INTO commentary(match_id,seq) SELECT match_id,seq FROM delivery
+       ), recap AS (
+         INSERT INTO innings_recaps(match_id,game_no,innings,seq)
+         SELECT match_id,$6::int,$7::int,seq FROM delivery WHERE $8::boolean
+       )
+       UPDATE matches SET status='live', last_seq=$1, runs=$9, wickets=$10,
+         legal_balls=$11, innings=$7, state=$12, next_due=clock_timestamp()+interval '2 seconds'
+       WHERE id='demo'`,
+      [
+        event.seq,
+        event.runs,
+        event.legal,
+        event.wicket,
+        event,
+        event.gameNo,
+        event.innings,
+        !!s.end,
+        s.runs,
+        s.wickets,
+        s.legalBalls,
+        s,
+      ],
     );
     await settle(tx, "demo", event);
-    if (s.end)
-      await tx.query(
-        "INSERT INTO innings_recaps(match_id,game_no,innings,seq) VALUES('demo',$1,$2,$3)",
-        [event.gameNo, event.innings, event.seq],
-      );
-    await tx.query("INSERT INTO commentary(match_id,seq) VALUES('demo',$1)", [
-      event.seq,
-    ]);
     await tx.query("COMMIT");
     return event;
   } catch (error) {
