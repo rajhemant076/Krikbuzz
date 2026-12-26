@@ -3,7 +3,7 @@ import { deliverySchema, runRate, type Delivery } from "../shared/cricket";
 import { z } from "zod";
 import { messageSchema, type ChatMessage } from "../shared/chat";
 import type { Update } from "./Predictions";
-import { nextOver } from "../shared/predictions";
+import { nextOver, leaderboardSchema } from "../shared/predictions";
 import { recapSchema, type Recap } from "../shared/recap";
 const key = "krikbuzz:demo:v1";
 const schema = z.object({
@@ -168,8 +168,9 @@ export function stream(
             commit({ ...snapshot, balls });
             return;
           }
-          if (raw.type === "leaderboard" && Array.isArray(raw.rows)) {
-            leaderboard(raw);
+          if (raw.type === "leaderboard") {
+            const update = leaderboardSchema.safeParse(raw);
+            if (update.success) leaderboard(update.data);
             return;
           }
           if (raw.type !== "ball") return;

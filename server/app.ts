@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { liveHub } from "./live.js";
 import { cursor, bodies } from "../shared/contract.js";
 import type { Pool } from "pg";
-import { rankings, submit } from "./predictions.js";
+import { rankings, submit, pendingOpener } from "./predictions.js";
 import { groq, moderate, type Model } from "./ai.js";
 import { reserveAttempt, saveMessage, recentChat } from "./chat.js";
 import type { repository } from "./db.js";
@@ -22,7 +22,8 @@ export function createApp(
   model: Model = groq(),
 ) {
   const app = express();
-  if (process.env.RENDER === "true" || process.env.TRUST_PROXY_HOPS==="1") app.set("trust proxy", 1);
+  if (process.env.RENDER === "true" || process.env.TRUST_PROXY_HOPS === "1")
+    app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const server = createServer(app);
   const sockets = liveHub(
@@ -113,6 +114,10 @@ export function createApp(
       if (!match) {
         res.status(404).json({ error: "Unknown match" });
         return;
+      }
+      if (res.locals.user) {
+        const opener = await pendingOpener(db, match.id, res.locals.user.id);
+        if (opener) res.set("X-Pending-Opener", JSON.stringify(opener));
       }
       res
         .set("Cache-Control", "private, no-store")

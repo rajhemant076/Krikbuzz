@@ -34,6 +34,49 @@ testDB(
       for (let n = 0; n < 6; n++) await tick(db, 0.5);
       await tick(db, 0.2);
       expect((await submit(db, "demo", fan.id, pick, "1")).status).toBe(409);
+      const api = request(
+        createApp(
+          repository(db),
+          authentication(db, crypto.randomUUID()),
+          simulator(db),
+          db,
+        ).app,
+      );
+      const login = async (email: string) =>
+        (
+          await api
+            .post("/api/auth/login")
+            .send({ email, password: fixtures.signup.password })
+            .expect(200)
+        ).body.token;
+      const newcomer = await register(db, {
+        ...fixtures.signup,
+        email: "opener@example.test",
+      });
+      const token = await login(newcomer.email);
+      expect((await submit(db, "demo", newcomer.id, pick, "2")).status).toBe(
+        200,
+      );
+      const reload = await api
+        .get(board)
+        .set("Authorization", "Bearer " + token)
+        .expect(200);
+      expect(JSON.parse(reload.headers["x-pending-opener"])).toMatchObject({
+        ...pick,
+        gameNo: 2,
+        state: "pending",
+      });
+      expect(reload.body.map((r: Ranking) => r.userId)).toEqual([fan.id]);
+      expect(
+        (await api.get(board)).headers["x-pending-opener"],
+      ).toBeUndefined();
+      expect(
+        (
+          await api
+            .get(board)
+            .set("Authorization", "Bearer " + (await login(fan.email)))
+        ).headers["x-pending-opener"],
+      ).toBeUndefined();
       expect((await submit(db, "demo", fan.id, pick, "2")).body).toMatchObject({
         gameNo: 2,
         state: "pending",
@@ -44,7 +87,9 @@ testDB(
       expect(await tick(db, 0)).toMatchObject({ gameNo: 2, extra: "wide" });
       expect((await submit(db, "demo", late.id, pick, "2")).status).toBe(409);
       for (let n = 0; n < 6; n++) await tick(db, 0.2);
-      expect((await rankings(db, "demo", fan.id))[0]).toMatchObject({
+      expect(
+        (await rankings(db, "demo", fan.id)).find((r) => r.userId === fan.id),
+      ).toMatchObject({
         points: 10,
         scored: 1,
         picks: [{ gameNo: 2, actualRuns: 1 }],

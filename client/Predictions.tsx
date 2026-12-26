@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Trophy, Target, LockKeyhole } from "lucide-react";
 import {
   buckets,
+  openerSchema,
   nextOver,
   targetGame,
   type Ranking,
@@ -127,6 +128,7 @@ export function Predictions({
 }: FanProps & { match: Match; latestOver: number }) {
   const { session, connected, update } = props;
   const [personal, setPersonal] = useState<Ranking[]>();
+  const [opener, setOpener] = useState<Prediction>();
   const [error, setError] = useState(false);
   const [revision, refresh] = useState(0);
   const game = match.gameNo ?? 1;
@@ -149,10 +151,17 @@ export function Predictions({
     })
       .then(async (r) => {
         if (!r.ok) throw Error();
-        return (await r.json()) as Ranking[];
+        const header = r.headers.get("X-Pending-Opener");
+        return {
+          rows: (await r.json()) as Ranking[],
+          next: header ? openerSchema.parse(JSON.parse(header)) : undefined,
+        };
       })
-      .then((rows) => {
-        if (!controller.signal.aborted) setPersonal(rows);
+      .then(({ rows, next }) => {
+        if (!controller.signal.aborted) {
+          setPersonal(rows);
+          setOpener(next);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
@@ -169,7 +178,7 @@ export function Predictions({
   ]);
   const own = personal?.find((row) => row.userId === session?.user.id);
   const picks = own?.picks ?? [];
-  const existing = picks.find(
+  const existing = (opener ? [opener, ...picks] : picks).find(
     (p) =>
       p.gameNo === targetGame(game, match.innings, target) &&
       p.innings === target.innings &&

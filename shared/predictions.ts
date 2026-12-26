@@ -1,6 +1,35 @@
 import type { bodies } from "./contract.js";
+import { z } from "zod";
 export type PickInput = typeof bodies.predictions._output;
 export const buckets = ["0-5", "6-10", "11+"] as const;
+export const openerSchema = z
+  .object({
+    gameNo: z.int().positive(),
+    innings: z.literal(1),
+    over: z.literal(1),
+    bucket: z.enum(buckets),
+    state: z.literal("pending"),
+    points: z.null(),
+    actualRuns: z.null(),
+  })
+  .strict();
+export const leaderboardSchema = z
+  .object({
+    type: z.literal("leaderboard"),
+    gameNo: z.int().positive(),
+    rows: z.array(
+      z
+        .object({
+          userId: z.string().min(1),
+          name: z.string().min(1),
+          points: z.int().nonnegative(),
+          scored: z.int().nonnegative(),
+          rank: z.int().positive(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
 export function nextOver(
   innings: number,
   latestOver: number,

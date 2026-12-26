@@ -107,6 +107,18 @@ export async function settle(tx: PoolClient, id: string, ball: Delivery) {
     );
 }
 
+// A fan can pick the next opener without having a public rank in this game.
+export async function pendingOpener(db: Pool, id: string, user: string) {
+  const { rows } = await db.query(
+    `SELECT p.game_no AS "gameNo", p.innings, p.over_no AS "over", p.bucket, p.state,
+      p.points,p.actual_runs AS "actualRuns"
+      FROM predictions p JOIN matches m ON m.id=p.match_id
+      WHERE p.match_id=$1 AND p.user_id=$2 AND p.game_no=(m.state->>'gameNo')::int+1
+      AND p.innings=1 AND p.over_no=1 AND p.state='pending'`,
+    [id, user],
+  );
+  return rows[0];
+}
 export async function rankings(
   db: Pool,
   id: string,
