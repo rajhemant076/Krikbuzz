@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import { pathSpread } from "../../scripts/timing.mjs";
 
 const load = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url)));
-const { report: pc, raw } = load("phase13-local.json");
-const { report: hosted, raw: remoteRaw } = load("phase13-hosted.json");
+const phase = process.argv[2] ?? "13";
+assert.match(phase, /^\d+[a-z]?$/);
+const { report: pc, raw } = load(`phase${phase}-local.json`);
+const { report: hosted, raw: remoteRaw } = load(`phase${phase}-hosted.json`);
 assert.equal(hosted.revision, pc.revision + "-runner");
 assert.equal(pc.origin, hosted.origin);
 assert.deepEqual(
@@ -51,6 +53,9 @@ console.log({ first, last, pairs });
 for (const r of [pc, hosted]) {
   const spread = select(r, "spreadMs").sort((a, b) => a - b);
   console.log(r === pc ? "PC" : "Hosted", {
+    ...(r.steadyPaths.socketBytes
+      ? { steadySocketBytes: r.steadyPaths.socketBytes }
+      : {}),
     p95SpreadMs: spread[Math.ceil(0.95 * spread.length) - 1],
     maxSpreadMs: spread.at(-1),
     spreadAtLeastOneSecond: spread.filter((ms) => ms >= 1000).length,
