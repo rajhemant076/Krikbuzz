@@ -81,6 +81,39 @@
   background: #08654f;
   color: white;
 }
+.conversation form .voice {
+  flex: 0 0 auto;
+  width: 46px;
+  min-height: 46px;
+  padding: 0;
+  justify-content: center;
+  background: #effaf6;
+  color: #08654f;
+  border: 1px solid #b8d4cb;
+}
+.conversation form .voice[aria-pressed="true"] {
+  background: #08654f;
+  border-color: #08654f;
+  color: white;
+}
+.conversation form .voice[aria-pressed="true"] svg {
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+.voice-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #1e5a50;
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation form .voice[aria-pressed="true"] svg {
+    animation: none;
+  }
+}
 .join {
   width: 100%;
 }
