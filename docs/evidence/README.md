@@ -1,5 +1,17 @@
 # Public benchmark evidence
 
+## Submission checks
+
+The [quota isolation build](https://github.com/rajhemant076/Krikbuzz/actions/runs/52067079428) passed [local acceptance](phase18b-local.json) with 5,700 live receipts, 294 ms p95, 561 ms maximum, 50 ordered replays and four shared AI recaps. All 100 steady balls from 23,123 through 23,222 had a stored AI line. The largest generation interval was 2,187 ms. A separate inspection identified an unsupported pitch description on ball 23,120. The next revision rejects that claim and related shot details.
+
+The [first submission build](https://github.com/rajhemant076/Krikbuzz/actions/runs/52066046222) passed the hosted benchmark. Its [PC trace](phase18a-local.json) recorded 5,700 live receipts, 465 ms maximum latency and 50 ordered replays. The subsequent build separated commentary from the interactive Groq quota and added a release identifier to the health response headers.
+
+The Ask regression uses an actual game pinned at sequence 19,810. India made 41 and Australia made 35. Both “How many runs in this match?” and “How many total runs in this game?” returned 76 including extras with the revised resolver and real Groq classification in isolation. The latest completed over returned 8 runs, the match had 6 dismissals, and T. Woods led with 22. A question containing two conflicting over selectors was refused.
+
+During the rollout Groq rate-limited interactive requests while per-delivery commentary used the same model. In the isolated test both moderation models exhausted capacity and the API rejected messages with 503. After moving commentary to its own model the four-case Groq test passed again. The two cricket messages returned 200, direct and disguised abuse returned 422, and only the approved messages were stored and delivered. Quotas can still be exhausted. Public benchmarks use read-only traffic.
+
+Run `node scripts/check-evidence.mjs docs/evidence/phase18a-local.json` to recompute sequence and latency checks. The one-second deadline covers live delivery. Replay time and the simulator's three-second production interval are measured separately. Render Free can sleep when idle, so active-window measurements cannot establish continuous uptime.
+
 ## Phase 17 · final replay changes
 
 [PC trace](phase17c-local.json) · [Hosted trace](phase17c-hosted.json) · [Public acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51982275339)
