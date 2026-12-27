@@ -36,9 +36,22 @@ jobs:
             base="$ORACLE_URL"
           fi
           echo "LIVE_BASE=$base" >> "$GITHUB_ENV"
-      - name: Allow the concurrent Render rollout to settle
+      - name: Wait for the pushed revision to serve traffic
         if: github.event_name == 'push'
-        run: sleep 90
+        run: |
+          node --input-type=module <<'JS'
+          import { setTimeout as sleep } from 'node:timers/promises';
+          const deadline = Date.now() + 240000;
+          while (Date.now() < deadline) {
+            const response = await fetch(process.env.LIVE_BASE + '/api/health', {
+              signal: AbortSignal.timeout(12000),
+            }).catch(() => null);
+            if (response?.ok && response.headers.get('x-release-revision') === process.env.GITHUB_SHA)
+              process.exit(0);
+            await sleep(5000);
+          }
+          throw Error('Pushed revision did not become live within four minutes');
+          JS
       - name: Verify the public PWA release before measurement
         run: |
           base="$LIVE_BASE"

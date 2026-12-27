@@ -17,6 +17,16 @@ const store = {
 };
 const { app } = createApp(store);
 describe("API agreement", () => {
+  it("identifies the deployed revision without changing the health body", async () => {
+    try {
+      const sha = "a".repeat(40);
+      vi.stubEnv("RENDER_GIT_COMMIT", sha);
+      await request(app).get("/api/health").expect("X-Release-Revision", sha)
+        .expect(200, { status: "ok" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("trusts only the nearest forwarded address on Render", async () => {
     try {
       for (const render of ["true", undefined]) {

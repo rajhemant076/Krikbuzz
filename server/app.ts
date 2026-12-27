@@ -241,6 +241,9 @@ export function createApp(
       },
     );
   app.get("/api/health", (_, res) => {
+    const revision = process.env.RENDER_GIT_COMMIT;
+    if (revision && /^[a-f0-9]{40}$/.test(revision))
+      res.set("X-Release-Revision", revision);
     res
       .set("X-Server-Time-Ms", String(Date.now()))
       .set("Cache-Control", "no-store")
