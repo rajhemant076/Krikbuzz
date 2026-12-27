@@ -241,7 +241,7 @@ export function createApp(
       },
     );
   app.get("/api/health", (_, res) => {
-    const revision = process.env.RENDER_GIT_COMMIT;
+    const revision = process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
     if (revision && /^[a-f0-9]{40}$/.test(revision))
       res.set("X-Release-Revision", revision);
     res

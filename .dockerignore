@@ -4,6 +4,7 @@
 !server/
 !shared/
 !migrations/
+!deploy/railway.sh
 !package*.json
 !tsconfig*.json
 !index.html
