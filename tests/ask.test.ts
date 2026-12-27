@@ -42,6 +42,30 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         legalBalls: 18,
       });
       await play(0.1); // A new game cannot affect a pinned answer.
+      // India 78, Australia 35 (including a wide). Don't sum cumulative scores.
+      for (const model of [offline, async () => ({ intent: "score" }), async () => ({ intent: "unknown" })]) {
+        for (const question of [
+          "How many runs in this match?",
+          "How many total runs in this game?",
+          "Total runs across both innings?",
+          "How many runs were scored in the match so far?",
+        ])
+          expect(await answer(db, chase, question, model)).toBe(
+            "This game · 113 runs including extras.",
+          );
+        expect(await answer(db, first, "Total runs in this game?", model)).toBe(
+          "This game · 0 runs including extras.",
+        );
+      }
+      for (const question of [
+        "How many runs in over 1 in over 2?",
+        "Runs in the latest over over 2?",
+        "Total runs across both innings over 1?",
+        "How many runs in the previous game?",
+      ])
+        expect(await answer(db, chase, question, offline)).toBe(refusal);
+      expect(await answer(db, chase, "How many runs has India scored in this game?", offline)).toContain("78/5");
+      expect(await answer(db, chase, "What is the score?", offline)).toContain("35/1");
       for (const [question, intent, expected] of [
         [
           "How many runs in the latest over?",

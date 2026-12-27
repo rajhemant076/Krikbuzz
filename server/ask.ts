@@ -28,7 +28,7 @@ const schema = z.object({ intent: z.enum(intents) }).strict();
 const vocabulary = new Set(
   `a an the who which what how many much is are was were has have does do did
 please show tell me give can you get of for from in on this current so far to
-by at now right match game india australia first second 1st 2nd innings
+by at now right match game india australia first second 1st 2nd innings combined across both
 top scorer scoring highest most leading leader leads lead batting player batsman
 batter bowler team boundaries boundary rrr
 run runs rate rr crr target need needed required win wickets wicket outs out
@@ -47,7 +47,7 @@ function supportedScope(q: string) {
   if (/\b(?:first|second|1st|2nd)\b(?! innings\b)/.test(q)) return false;
   if (
     /\binnings\b/.test(q) &&
-    !/\b(first|second|1st|2nd|this|current|india|australia) innings\b/.test(q)
+    !/\b(first|second|1st|2nd|this|current|india|australia|both) innings\b/.test(q)
   )
     return false;
   if (/\b(player|batsman|batter)\b/.test(q) && !patterns.top?.test(q))
@@ -56,7 +56,7 @@ function supportedScope(q: string) {
   return true;
 }
 type Intent = (typeof intents)[number];
-const patterns: Partial<Record<Intent, RegExp>> = {
+const patterns: Record<Exclude<Intent, "unknown">, RegExp> = {
   required: /\b(required (?:run )?rate|rrr|run rate (?:required|needed))\b/,
   boundaries: /\b(boundaries|boundary count)\b/,
   top: /\b(top scor(er|ing)|highest (run )?scor(er|ing)|most runs|leading (run )?scorer|leads? (the )?(run|batting)|sabse (zyada|jyada) run|most (batting )?runs)\b/i,
@@ -83,6 +83,13 @@ function boundaryCount(balls: Delivery[], kind: Boundary) {
 
 // The model classifies a statistic. Only local code can bind its population.
 function resolveQuestion(q: string, m: Match) {
+  // A single over selector is required. Never silently take the first of two.
+  if ((q.match(new RegExp(patterns.over, "gi")) ?? []).length > 1)
+    return;
+  const matchRuns =
+    /^(?:please )?(?:(?:how many|what is the|show|give me|tell me) )?(?:total |combined )?runs(?: (?:were |have been )?scored)? (?:in|for|across) (?:(?:this |the )?(?:game|match)|both innings)(?: so far)?[?.!]*$/.test(q);
+  if (matchRuns) return { intent: "score" as const, innings: m.innings, gameWide: true };
+  if (/\b(combined|both|across)\b/.test(q)) return;
   const first = /\b(first|1st) innings\b|\bindia\b/.test(q);
   const second = /\b(second|2nd) innings\b|\baustralia\b/.test(q);
   const current =
@@ -94,7 +101,7 @@ function resolveQuestion(q: string, m: Match) {
     (current && innings !== m.innings)
   )
     return;
-  const matches = (Object.keys(patterns) as Intent[]).filter((key) =>
+  const matches = (Object.keys(patterns) as (keyof typeof patterns)[]).filter((key) =>
     patterns[key]?.test(q),
   );
   const counts = matches.filter(
@@ -200,7 +207,9 @@ export async function answer(
     .then((value) => schema.parse(value).intent)
     .catch(() => undefined);
   // The model may select only a supported statistic. It supplies no names, SQL, counts or scopes.
-  if (inferred === "unknown") return refusal;
+  // The exact match-total grammar has an unambiguous local calculation.
+  const matchRuns = gameWide && intent === "score";
+  if (inferred === "unknown" && !matchRuns) return refusal;
   if (
     /\b(salary|age|venue|stadium|captain|umpire|toss|attendance|date|time|year|country|records?|favourite|fantasy|career|birthday|temperature|points|football|soccer|goals?|dls|tomorrow|won|retired|previous match|other match|expected|projected|forecast)\b/.test(
       q,
@@ -212,6 +221,7 @@ export async function answer(
   if (
     inferred &&
     inferred !== intent &&
+    !(matchRuns && inferred === "unknown") &&
     !(intent === "over" && inferred === "score")
   )
     return refusal;
@@ -272,6 +282,11 @@ export async function answer(
       break;
     }
     case "score":
+      if (matchRuns) {
+        const total = balls.reduce((sum, b) => sum + b.runs, 0);
+        fact = total + (total === 1 ? " run" : " runs") + " including extras";
+        break;
+      }
       fact =
         state.runs +
         "/" +
