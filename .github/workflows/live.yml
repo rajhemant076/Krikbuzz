@@ -9,7 +9,7 @@ on:
         default: render
   push:
     branches: [main]
-    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs', 'server/live.ts']
+    paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs', 'server/**', 'shared/**', 'migrations/**']
 permissions:
   contents: read
 concurrency: public-live-test
@@ -62,6 +62,9 @@ jobs:
           const {balls}=await r.json();
           const measured=balls.slice(0,steadyBalls);
           assert.equal(measured.length,steadyBalls);
+          const intervals=measured.slice(1).map((b,i)=>b.createdAtMs-measured[i].createdAtMs);
+          console.log("Largest steady generation interval in ms",Math.max(...intervals));
+          assert.ok(intervals.every(ms=>ms>0 && ms<=3000),"Simulator cadence outside the three-second requirement");
           const missing=measured.filter(b=>b.source!=="ai"||!b.commentary?.trim());
           console.log("Missing AI commentary",missing.map(b=>b.seq));
           assert.equal(missing.length,0);
