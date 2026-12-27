@@ -1,5 +1,18 @@
 import { it, expect } from "vitest";
-import { narrator, commentaryWorker, matchLine } from "../server/commentary.js";
+import {
+  narrator,
+  commentaryWorker,
+  matchLine,
+} from "../server/commentary.js";
+import { repository } from "../server/db.js";
+import { generate, initial } from "../server/cricket.js";
+import { advance } from "../server/simulator.js";
+import { descriptions } from "../shared/commentary.js";
+import { isolatedDatabase } from "./database.js";
+
+const SAFE_LINE =
+  "{bowler} to {batter}, with {nonStriker} at the other end.";
+
 it("adds the actual chase equation, target and over without promising a free hit after victory", () => {
   const shot = generate({ ...initial(1, 10), legalBalls: 5 }, 2, 6, () => 0.9);
   expect(matchLine("Four.", shot, 2)).toBe("Four. 6 needed from 6 balls.");
@@ -12,9 +25,7 @@ it("adds the actual chase equation, target and over without promising a free hit
   const over = generate({ ...initial(), legalBalls: 5 }, 2, 6, () => 0.5);
   expect(matchLine("One.", over, 2)).toContain("End of over 1.");
 });
-import { generate, initial } from "../server/cricket.js";
-import { advance } from "../server/simulator.js";
-import { isolatedDatabase } from "./database.js";
+
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   "grounds delayed over totals, streaks and extras without leaking future balls or previous overs",
   () =>
@@ -25,9 +36,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       }
       const worker = commentaryWorker(
         db,
-        async (_, __, data) => ({
-          lines: [(data as { clauses: string[] }).clauses[0]],
-        }),
+        async () => ({ line: SAFE_LINE }),
         () => {},
       );
       worker.run();
@@ -45,7 +54,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
     }),
   15000,
 );
-import { repository } from "../server/db.js";
+
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   "reconstructs only verified historical templates and replaces the old players and score",
   () =>
@@ -66,11 +75,22 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await generate(next)).toBe(
         next.batter + " scores one. The score is 2/0.",
       );
+      await db.query("UPDATE commentary SET line=NULL");
+      const key = JSON.stringify(descriptions({
+        ...next, batter: "{batter}", bowler: "{bowler}",
+      }));
+      await db.query("INSERT INTO commentary_templates VALUES($1,$2)", [
+        key, JSON.stringify(["Fake 999", "{batter} scores one. The score is {score}."]),
+      ]);
+      expect(await generate(next)).toBe(
+        next.batter + " scores one. The score is 2/0.",
+      );
     }),
   15000,
 );
+
 it.skipIf(!process.env.TEST_DATABASE_URL)(
-  "recovers exhausted jobs and reuses verified AI lines across restarts",
+  "recovers exhausted jobs and writes a fresh grounded line for each delivery",
   () =>
     isolatedDatabase(async (db) => {
       await advance(db, () => 0.5);
@@ -88,53 +108,88 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         (await db.query("SELECT attempts,line FROM commentary")).rows,
       ).toEqual([{ attempts: 4, line: null }]);
       await db.query("UPDATE commentary SET due=now()");
-      const retry = commentaryWorker(
-        db,
-        async (_, __, data) => ({
-          lines: [(data as { clauses: string[] }).clauses[0]],
-        }),
-        () => {},
-      );
+      let calls = 0;
+      const model = async (task: string) => {
+        calls++;
+        if (task !== "commentary") throw Error("Unexpected task");
+        return { line: SAFE_LINE };
+      };
+      const retry = commentaryWorker(db, model, () => {});
       retry.run();
       await retry.stop();
+      let balls = await repository(db).history("demo", 0);
+      expect(balls.map((b) => b.source)).toEqual(["ai"]);
+      expect(balls[0].commentary).toContain(balls[0].batter);
       await db.query("UPDATE matches SET next_due=now()");
       await advance(db, () => 0.5);
-      const restored = commentaryWorker(
-        db,
-        async () => {
-          throw Error("offline");
-        },
-        () => {},
-      );
-      restored.run();
-      await restored.stop();
-      const balls = await repository(db).history("demo", 0);
+      const fresh = commentaryWorker(db, model, () => {});
+      fresh.run();
+      await fresh.stop();
+      balls = await repository(db).history("demo", 0);
+      expect(calls).toBe(2);
       expect(balls.map((b) => b.source)).toEqual(["ai", "ai"]);
       expect(balls[1].commentary).toContain(balls[1].batter);
+      expect(balls[1].commentary).not.toBe(balls[0].commentary);
     }),
   15000,
 );
-it("fills the model's compositional templates with recorded scores only", async () => {
+
+it("fills the model's per-ball placeholders in validated prose", async () => {
+  const b = generate(initial(), 5, 1, () => 0.9);
+  const tell = narrator(async () => ({ line: SAFE_LINE }));
+  expect(await tell(b)).toBe(
+    b.bowler +
+      " to " +
+      b.batter +
+      ", with " +
+      b.nonStriker +
+      " at the other end.",
+  );
+});
+
+it("accepts a validated legacy lines array only when one candidate is grounded", async () => {
   const b = generate(initial(), 5, 1, () => 0.9);
   const tell = narrator(async () => ({
-    lines: ["{bowler} to {batter} — {batter} scores four. It's {score}."],
+    lines: ["A 150 metre rocket!", SAFE_LINE],
   }));
-  expect(await tell(b)).toBe(b.batter + " scores four. It's 4/0.");
+  expect(await tell(b)).toContain(b.batter);
 });
-it("rejects imaginary detail and reuses only validated clauses with fresh names", async () => {
+
+it("rejects raw numbers, invented names and false claims instead of caching a template", async () => {
   const ball = generate(initial(), 5, 1, () => 0.9);
-  await expect(
-    narrator(async () => ({ lines: ["A 150 metre helicopter shot!"] }))(ball),
-  ).rejects.toThrow();
+  const invalid = [
+    "A 150 metre helicopter shot!",
+    "A. Rao smashes it through the covers.",
+    "{batter} hits a magnificent six off {bowler}.",
+    "{batter} is out lbw to {bowler}.",
+    "{batter} wins it with that shot.",
+    "{batter} finds the boundary off {bowler} with three runs.",
+    "{batter} adds four runs off {bowler} with {unknown} watching.",
+  ];
+  for (const line of invalid) {
+    await expect(
+      narrator(async () => ({ line }))(ball),
+    ).rejects.toThrow();
+  }
   let calls = 0;
-  const tell = narrator(async (_, __, data) => {
+  const tell = narrator(async () => {
     calls++;
-    return { lines: [(data as { clauses: string[] }).clauses[0]] };
+    return { line: SAFE_LINE };
   });
   expect(await tell(ball)).toContain(ball.batter);
-  expect(await tell({ ...ball, batter: "New player" })).toContain("New player");
-  expect(calls).toBe(1);
+  const changed = {
+    ...ball,
+    batter: "New player",
+    nonStriker: "Other player",
+    bowler: "New bowler",
+  };
+  const text = await tell(changed);
+  expect(text).toContain("New player");
+  expect(text).toContain("Other player");
+  expect(text).toContain("New bowler");
+  expect(calls).toBe(2);
 });
+
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   "a stalled model cannot delay new deliveries and updates a single replay line",
   () =>
@@ -149,10 +204,10 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       const events: unknown[] = [];
       const worker = commentaryWorker(
         db,
-        async (_, __, data) => {
+        async () => {
           entered = true;
           await barrier;
-          return { lines: [(data as { clauses: string[] }).clauses[1]] };
+          return { line: SAFE_LINE };
         },
         (_, event) => events.push(event),
       );

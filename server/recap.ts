@@ -4,6 +4,7 @@ import { RateLimited, type Model } from "./ai.js";
 import { deliverySchema, type Delivery } from "../shared/cricket.js";
 import { overs } from "../shared/contract.js";
 import { recapSchema, type Recap } from "../shared/recap.js";
+import { validateProse, type ProseResult } from "./prose.js";
 
 export function recapFacts(balls: Delivery[], home: string, away: string) {
   const last = balls.at(-1);
@@ -107,67 +108,307 @@ export function recapFacts(balls: Delivery[], home: string, away: string) {
         ".",
     );
   const headlines = [score + " " + result, result + " " + score];
-  return { headlines, highlights };
+  return {
+    headlines,
+    highlights,
+    meta: {
+      team,
+      opponent: last.innings === 1 ? away : home,
+      score: s.runs + "/" + s.wickets,
+      overs: overs(s.legalBalls),
+      end: s.end,
+      runs: s.runs,
+      wickets: s.wickets,
+      legalBalls: s.legalBalls,
+      target: s.target,
+      margin,
+      batter,
+      batterRuns: runs,
+      over,
+      overRuns: total,
+      bigHits,
+      fours,
+      sixes,
+      boundaryRuns,
+      extras,
+      dots,
+      dismissal: dismissal
+        ? {
+            bowler: dismissal.bowler,
+            batter: dismissal.batter,
+            over: dismissal.over,
+          }
+        : undefined,
+    },
+  };
 }
 
-function selection(count: number) {
-  return z
-    .object({
-      headline: z.int().min(0).max(1),
-      picks: z
-        .array(
-          z
-            .int()
-            .min(0)
-            .max(count - 1),
-        )
-        .length(3)
-        .refine((values) => new Set(values).size === 3),
-    })
-    .strict();
+type Meta = ReturnType<typeof recapFacts>["meta"];
+
+function resultPhrase(meta: Meta) {
+  const { team, opponent, runs, wickets, target, margin, end } = meta;
+  if (target === null) return "set a target of " + (runs + 1) + " for " + opponent;
+  if (runs >= target)
+    return "won by " + (10 - wickets) + (wickets === 9 ? " wicket" : " wickets");
+  if (margin === 0) return "tied the match";
+  if (end === "all-out" || end === "overs" || end === "chased") {
+    // A defending side wins when the chasing side falls short. The batting
+    // side named by `team` here is the chasing side, so describe its result.
+    return "lost by " + margin + (margin === 1 ? " run" : " runs");
+  }
+  return team + " fell short";
 }
 
-// A plan describes an editorial ordering for a specific kind of innings.
-// Validate both cached and newly generated indices against today's candidates.
-function planModel(
+const categoryFor: Record<string, string> = {
+  batterRuns: "batting",
+  over: "over",
+  overRuns: "over",
+  bigHits: "over",
+  fours: "boundaries",
+  sixes: "boundaries",
+  boundaryRuns: "boundaries",
+  extras: "extras",
+  dots: "dots",
+  dismissalOver: "wicket",
+};
+
+function proseFacts(meta: Meta) {
+  const values: Record<string, string> = {
+    team: meta.team,
+    opponent: meta.opponent,
+    score: meta.score,
+    overs: meta.overs,
+    result: resultPhrase(meta),
+    batter: meta.batter,
+    batterRuns: String(meta.batterRuns),
+    over: String(meta.over),
+    overRuns: String(meta.overRuns),
+    bigHits: String(meta.bigHits),
+    fours: String(meta.fours),
+    sixes: String(meta.sixes),
+    boundaryRuns: String(meta.boundaryRuns),
+    extras: String(meta.extras),
+    dots: String(meta.dots),
+  };
+  if (meta.target !== null) {
+    values.target = String(meta.target);
+    values.margin = String(meta.margin);
+  }
+  if (meta.dismissal) {
+    values.bowler = meta.dismissal.bowler;
+    values.dismissed = meta.dismissal.batter;
+    values.dismissalOver = String(meta.dismissal.over);
+  }
+  const numbers = new Set<number>([
+    meta.runs,
+    meta.wickets,
+    meta.legalBalls,
+    Math.floor(meta.legalBalls / 6),
+    meta.legalBalls % 6,
+    meta.batterRuns,
+    meta.over,
+    meta.overRuns,
+    meta.bigHits,
+    meta.fours,
+    meta.sixes,
+    meta.boundaryRuns,
+    meta.extras,
+    meta.dots,
+    meta.margin,
+    meta.runs + 1,
+    10 - meta.wickets,
+  ]);
+  if (meta.target !== null) numbers.add(meta.target);
+  if (meta.dismissal) numbers.add(meta.dismissal.over);
+  const counts = {
+    fours: meta.fours,
+    sixes: meta.sixes,
+    boundaries: meta.fours + meta.sixes,
+    extras: meta.extras,
+    dots: meta.dots,
+    wickets: meta.wickets,
+  };
+  const categories: Record<
+    string,
+    { stats: string[]; players: string[]; available: boolean }
+  > = {
+    batting: {
+      stats: ["batterRuns"],
+      players: ["batter"],
+      available: true,
+    },
+    over: {
+      stats: ["over", "overRuns", "bigHits"],
+      players: [],
+      available: true,
+    },
+    boundaries: {
+      stats: ["fours", "sixes", "boundaryRuns"],
+      players: [],
+      available: meta.fours + meta.sixes > 0,
+    },
+    extras: {
+      stats: ["extras"],
+      players: [],
+      available: meta.extras > 0,
+    },
+    dots: { stats: ["dots"], players: [], available: true },
+    wicket: {
+      stats: ["dismissalOver"],
+      players: ["bowler", "dismissed"],
+      available: !!meta.dismissal,
+    },
+  };
+  return { values, numbers, counts, categories };
+}
+
+const proseResponse = z
+  .object({
+    summary: z.string(),
+    highlights: z.array(z.string()).length(3),
+  })
+  .strict();
+
+function maskPlaceholders(raw: string) {
+  return raw.replace(/\{[a-z][A-Za-z0-9]*\}/g, " ");
+}
+
+const resultWords =
+  /\b(?:won|win|wins|winning|lost|lose|loses|losing|defeat|defeated|beat|beats|beaten|tied|ties|tie|chased|chase|chasing|victory|fell short|falls short|fall short)\b/i;
+const boundaryWord =
+  /\b(?:boundary|boundaries|four|fours|six|sixes|maximum|maximums)\b/i;
+const noBoundaryWord =
+  /\bno\s+(?:boundary|boundaries|four|fours|six|sixes|maximum|maximums)\b/gi;
+
+function claimsProblem(
+  raw: string,
+  role: "summary" | "highlight",
+  category: string | undefined,
+  meta: Meta,
+) {
+  const text = maskPlaceholders(raw)
+    .toLowerCase()
+    .replace(noBoundaryWord, " ");
+  if (resultWords.test(text)) return "Result words must use {result}";
+  if (/\b(?:maiden|hat[- ]trick|review|reviews|drs|third umpire)\b/.test(text))
+    return "Unsupported match claim";
+  if (/\b(?:lbw|caught|stumped|run[- ]out|fielding|dropped|misfield)\b/.test(text))
+    return "Invented dismissal or fielding detail";
+  if (
+    /\b(?:all[- ]out|bowled out)\b/.test(text) &&
+    meta.end !== "all-out"
+  )
+    return "False all-out claim";
+  const dismissal =
+    /\b(?:wicket|wickets|out|bowled|dismissed|dismissal|departs)\b/.test(text);
+  if (dismissal) {
+    if (role === "summary" && !meta.wickets) return "False dismissal claim";
+    if (role === "highlight" && category !== "wicket")
+      return "Dismissal claim outside wicket highlight";
+  }
+  if (
+    boundaryWord.test(text) &&
+    meta.fours + meta.sixes === 0 &&
+    !noBoundaryWord.test(text)
+  )
+    return "False boundary claim";
+  if (
+    /\b(?:fifty|half[- ]century)\b/.test(text) &&
+    meta.batterRuns < 50
+  )
+    return "False fifty claim";
+  if (/\b(?:century|hundred)\b/.test(text) && meta.batterRuns < 100)
+    return "False century claim";
+  if (
+    /\b(?:hit|hits|smash|smashed|strike|struck|score|scores|scored)\s+(?:a\s+|an\s+)?four\b/.test(
+      text,
+    ) &&
+    meta.fours === 0
+  )
+    return "False four claim";
+  if (
+    /\b(?:hit|hits|smash|smashed|strike|struck|score|scores|scored)\s+(?:a\s+|an\s+)?six\b/.test(
+      text,
+    ) &&
+    meta.sixes === 0
+  )
+    return "False six claim";
+  return undefined;
+}
+
+export function checkRecap(
+  result: unknown,
+  facts: ReturnType<typeof recapFacts>,
+): { ok: true; summary: string; highlights: string[]; picks: number[] } | { ok: false; reason: string } {
+  const parsed = proseResponse.safeParse(result);
+  if (!parsed.success) return { ok: false, reason: "Wrong response shape" };
+  const { values, numbers, counts, categories } = proseFacts(facts.meta);
+  const summaryCheck = validateProse(parsed.data.summary, {
+    values,
+    numbers,
+    counts,
+    requiredAll: ["team", "result", "score"],
+    minLength: 25,
+    maxLength: 300,
+  });
+  if (!summaryCheck.ok) return summaryCheck;
+  const summaryClaim = claimsProblem(
+    parsed.data.summary,
+    "summary",
+    undefined,
+    facts.meta,
+  );
+  if (summaryClaim) return { ok: false, reason: summaryClaim };
+
+  const highlights: string[] = [];
+  const usedCategories = new Set<string>();
+  for (const raw of parsed.data.highlights) {
+    const checked: ProseResult = validateProse(raw, {
+      values,
+      numbers,
+      counts,
+      minLength: 18,
+      maxLength: 240,
+    });
+    if (!checked.ok) return checked;
+    const cats = new Set(
+      checked.used
+        .map((name) => categoryFor[name])
+        .filter((value): value is string => !!value),
+    );
+    if (cats.size !== 1)
+      return {
+        ok: false,
+        reason: "Each highlight must use stat placeholders from one category",
+      };
+    const [category] = [...cats];
+    if (!categories[category]?.available)
+      return { ok: false, reason: "Highlight uses an unavailable category" };
+    if (usedCategories.has(category))
+      return { ok: false, reason: "Highlights must cover distinct categories" };
+    const claim = claimsProblem(raw, "highlight", category, facts.meta);
+    if (claim) return { ok: false, reason: claim };
+    usedCategories.add(category);
+    highlights.push(checked.text);
+  }
+  if (new Set(highlights.map((h) => h.toLowerCase())).size !== 3)
+    return { ok: false, reason: "Highlights must be distinct" };
+  const order = ["batting", "over", "boundaries", "extras", "dots", "wicket"];
+  const picks = [...usedCategories].map((category) => order.indexOf(category));
+  return { ok: true, summary: summaryCheck.text, highlights, picks };
+}
+
+const instructions =
+  'You write a vivid, accurate cricket innings recap. Return only {"summary":"...","highlights":["...","...","..."]} as JSON. Use ONLY the supplied facts. Refer to every team, player, result and number only through placeholders from allowedPlaceholders, for example {team} or {score}. Never write raw digits, player/team names, URLs or invented proper nouns. Prefer placeholders for numbers; a number word is allowed only when that number appears in facts. The summary MUST include {team}, {result} and {score}, and must never use result words like won, lost, tied or chased outside {result}. Write exactly three highlights of one sentence each. Each highlight must cover a different category from categories (ignore unavailable ones) and must use at least one stat placeholder from that category; identity placeholders listed under players are optional. Do not repeat highlights, invent dismissals, fielders, speeds, streaks or statistics that are not in the facts, or use ALL CAPS emphasis. Normal sentence case only.';
+
+// One reservation per model across both workers. The HTTP timeout is 7s.
+function capacityModel(
   db: Pool,
   model: Model,
-  balls: Delivery[],
+  name: string,
   retry: { at: number },
 ): Model {
-  const s = balls.at(-1)!.scoreAfter;
-  const outcome =
-    s.target === null
-      ? "setting"
-      : s.runs >= s.target
-        ? "won"
-        : s.runs === s.target - 1
-          ? "tie"
-          : "lost";
-  const boundaries = balls.filter(
-    (b) => b.batRuns === 4 || b.batRuns === 6,
-  ).length;
-  const profile = {
-    outcome,
-    wicket: balls.some((b) => b.wicket),
-    boundaries:
-      boundaries === 0
-        ? "none"
-        : boundaries * 5 >= balls.length
-          ? "frequent"
-          : "occasional",
-  };
-  const name = process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b";
-  const scenario = JSON.stringify(["v1", name, profile]);
-  return async (task, instructions, data) => {
-    const schema = selection(profile.wicket ? 6 : 5);
-    const saved = await db.query(
-      "SELECT selection FROM recap_plans WHERE scenario=$1",
-      [scenario],
-    );
-    const cached = schema.safeParse(saved.rows[0]?.selection);
-    if (cached.success) return cached.data;
-    // One reservation per model across both workers. The HTTP timeout is 7s.
+  return async (task, text, data) => {
     const claim = await db.query(
       `INSERT INTO recap_capacity VALUES ($1,clock_timestamp()+interval '8 seconds')
       ON CONFLICT(model) DO UPDATE SET available_at=excluded.available_at
@@ -183,15 +424,7 @@ function planModel(
       throw new RateLimited(retry.at);
     }
     try {
-      const plan = schema.parse(
-        await model(task, instructions, { ...(data as object), profile }),
-      );
-      await db.query(
-        `INSERT INTO recap_plans VALUES ($1,$2)
-        ON CONFLICT(scenario) DO UPDATE SET selection=excluded.selection`,
-        [scenario, plan],
-      );
-      return plan;
+      return await model(task, text, data);
     } catch (error) {
       if (error instanceof RateLimited) {
         retry.at = error.until;
@@ -210,25 +443,112 @@ export async function compose(
   home: string,
   away: string,
   model?: Model,
+  plans?: { db: Pool; name: string },
 ): Promise<Recap> {
   const facts = recapFacts(balls, home, away);
   const last = balls.at(-1)!;
-  let headline = 0,
-    picks = [0, 1, 2],
-    source: Recap["source"] = "fallback";
+  let source: Recap["source"] = "fallback";
+  let summary = facts.headlines[0];
+  let highlights = facts.highlights.slice(0, 3);
+  const m = facts.meta;
+  // Keep compatibility with persisted v1 AI plans. Only the editorial
+  // ordering may be reused. Scores and player names always come from this innings.
+  const scenario = JSON.stringify(["v1", plans?.name, {
+    outcome: m.target === null ? "setting" : m.runs >= m.target ? "won" : m.margin === 0 ? "tie" : "lost",
+    wicket: !!m.dismissal,
+    boundaries: m.fours + m.sixes === 0 ? "none" :
+      (m.fours + m.sixes) * 5 >= balls.length ? "frequent" : "occasional",
+  }]);
   if (model) {
     try {
-      const raw = await model(
-        "summary",
-        'Choose a reusable editorial plan for cricket innings matching this profile. Given example facts, select a headline order and rank three distinct highlight categories (top batter, biggest over, boundaries, extras, dots, and wicket if present). Prefer decisive events. Use only zero-based array indices. Return {"headline":0,"picks":[0,1,2]} as JSON.',
-        facts,
-      );
-      const choice = selection(facts.highlights.length).parse(raw);
-      headline = choice.headline;
-      picks = choice.picks;
-      source = "ai";
+      const { values, numbers, counts, categories } = proseFacts(facts.meta);
+      const raw = await model("summary", instructions, {
+        kind: "innings",
+        facts: {
+          runs: facts.meta.runs,
+          wickets: facts.meta.wickets,
+          legalBalls: facts.meta.legalBalls,
+          target: facts.meta.target,
+          margin: facts.meta.target === null ? null : facts.meta.margin,
+          end: facts.meta.end,
+          topBatterRuns: facts.meta.batterRuns,
+          bestOver: facts.meta.over,
+          bestOverRuns: facts.meta.overRuns,
+          bigHits: facts.meta.bigHits,
+          fours: facts.meta.fours,
+          sixes: facts.meta.sixes,
+          boundaryRuns: facts.meta.boundaryRuns,
+          extras: facts.meta.extras,
+          dots: facts.meta.dots,
+          hasWicket: !!facts.meta.dismissal,
+        },
+        allowedPlaceholders: Object.keys(values),
+        placeholderGuide: {
+          team: "batting team name",
+          opponent: "opposing team name",
+          score: "batting team runs/wickets",
+          overs: "overs faced",
+          result: "complete result phrase for the batting team",
+          target: "opponent target, only when chasing",
+          margin: "winning or losing run margin, only when chasing",
+          batter: "leading run-scorer",
+          batterRuns: "leading run-scorer's runs",
+          over: "highest-scoring over number",
+          overRuns: "runs in that over",
+          bigHits: "fours plus sixes in that over",
+          fours: "total fours",
+          sixes: "total sixes",
+          boundaryRuns: "runs scored in fours and sixes",
+          extras: "total extras",
+          dots: "legal dot balls",
+          bowler: "bowler who took the first wicket",
+          dismissed: "batter dismissed for the first wicket",
+          dismissalOver: "over of the first wicket",
+        },
+        categories,
+        factsSummary: {
+          note: "Use only placeholders; do not copy names from anywhere.",
+        },
+        numericFacts: {
+          runs: facts.meta.runs,
+          wickets: facts.meta.wickets,
+          legalBalls: facts.meta.legalBalls,
+          fours: facts.meta.fours,
+          sixes: facts.meta.sixes,
+          extras: facts.meta.extras,
+          dots: facts.meta.dots,
+          numbers: [...numbers],
+          counts,
+        },
+      });
+      const checked = checkRecap(raw, facts);
+      if (checked.ok) {
+        summary = checked.summary;
+        highlights = checked.highlights;
+        source = "ai";
+        if (plans)
+          await plans.db.query(
+            "INSERT INTO recap_plans VALUES ($1,$2) ON CONFLICT(scenario) DO NOTHING",
+            [scenario, { headline: 0, picks: checked.picks }],
+          );
+      }
     } catch {
       /* keep the scorebook version and retry later */
+    }
+  }
+  if (model && plans && source === "fallback") {
+    const saved = await plans.db.query(
+      "SELECT selection FROM recap_plans WHERE scenario=$1", [scenario],
+    );
+    const plan = z.object({
+      headline: z.int().min(0).max(1),
+      picks: z.array(z.int().min(0).max(facts.highlights.length - 1))
+        .length(3).refine((indices) => new Set(indices).size === 3),
+    }).safeParse(saved.rows[0]?.selection);
+    if (plan.success) {
+      summary = facts.headlines[plan.data.headline];
+      highlights = plan.data.picks.map((i) => facts.highlights[i]);
+      source = "ai";
     }
   }
   return {
@@ -237,8 +557,8 @@ export async function compose(
     innings: last.innings,
     through: last.seq,
     source,
-    summary: facts.headlines[headline],
-    highlights: picks.map((i) => facts.highlights[i]),
+    summary,
+    highlights,
   };
 }
 
@@ -268,11 +588,13 @@ export async function processRecap(db: Pool, model?: Model) {
   );
   const balls = rows.map((row) => deliverySchema.parse(row.event));
   const retry = { at: 0 };
+  const modelName = process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b";
   const recap = await compose(
     balls,
     job.home,
     job.away,
-    model ? planModel(db, model, balls, retry) : undefined,
+    model ? capacityModel(db, model, modelName, retry) : undefined,
+    { db, name: modelName },
   );
   const complete = recap.source === "ai" || !model;
   const due = complete
