@@ -15,6 +15,7 @@ COPY --from=build /app/package*.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/migrations ./migrations
+COPY deploy/railway-commentary.sql ./migrations/013_railway_commentary.sql
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini","-g","--"]

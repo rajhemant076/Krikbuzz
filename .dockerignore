@@ -5,6 +5,7 @@
 !shared/
 !migrations/
 !deploy/railway.sh
+!deploy/railway-commentary.sql
 !package*.json
 !tsconfig*.json
 !index.html

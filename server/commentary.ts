@@ -290,7 +290,15 @@ function fillLegacy(line: string, b: Delivery) {
 // are filled in locally. Failed or ungrounded drafts may recover a previously
 // verified historical template, otherwise the worker retries later.
 export function narrator(model: Model, db?: Pool) {
-  return async (b: Delivery, context: CommentaryContext = {}) => {
+  return async (b: Delivery, context: CommentaryContext = {}, preferCache = false) => {
+    const choices = descriptions({
+      ...b, batter: "{batter}", bowler: "{bowler}",
+    });
+    if (db && preferCache) {
+      const templates = await historicalTemplates(db, b, choices);
+      if (templates.length)
+        return fillLegacy(templates[b.seq % templates.length], b);
+    }
     const { facts } = ballFacts(b, context);
     let failure: unknown = Error("Ungrounded commentary");
     try {
@@ -307,11 +315,6 @@ export function narrator(model: Model, db?: Pool) {
       failure = error;
     }
     if (db) {
-      const choices = descriptions({
-        ...b,
-        batter: "{batter}",
-        bowler: "{bowler}",
-      });
       const recovered = await historicalTemplates(db, b, choices).catch(
         () => [],
       );
@@ -452,7 +455,7 @@ export function commentaryWorker(
           away: job.away,
           oversLimit: job.overs_limit,
           previous,
-        }),
+        }, !job.recent),
         job.event,
         job.overs_limit,
         previous,

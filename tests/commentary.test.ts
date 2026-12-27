@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { readFile } from "node:fs/promises";
 import {
   narrator,
   commentaryWorker,
@@ -12,6 +13,24 @@ import { isolatedDatabase } from "./database.js";
 
 const SAFE_LINE =
   "{bowler} to {batter}, with {nonStriker} at the other end.";
+
+it.skipIf(!process.env.TEST_DATABASE_URL)(
+  "can render each Railway outcome from validated templates with a cold database",
+  () => isolatedDatabase(async (db) => {
+    const sql = await readFile("deploy/railway-commentary.sql", "utf8");
+    await db.query(sql);
+    await db.query(sql);
+    const tell = narrator(async () => { throw Error("quota"); }, db);
+    for (const roll of [0, 0.05, 0.1, 0.2, 0.5, 0.7, 0.79, 0.9, 0.99]) {
+      const b = generate(initial(), 5, 1, () => roll);
+      for (const seq of [1, 2, 3]) {
+        const line = await tell({ ...b, seq });
+        expect(line).not.toMatch(/[{}]/);
+        expect(line.includes(b.batter) || line.includes(b.bowler)).toBe(true);
+      }
+    }
+  }),
+);
 
 it("adds the actual chase equation, target and over without promising a free hit after victory", () => {
   const shot = generate({ ...initial(1, 10), legalBalls: 5 }, 2, 6, () => 0.9);
