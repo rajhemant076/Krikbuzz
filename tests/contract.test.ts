@@ -46,7 +46,9 @@ describe("API agreement", () => {
     ).toHaveProperty("200.headers.X-Pending-Opener");
     expect(
       Object.entries(api.paths ?? {})
-        .map(([path, op]) => Object.keys(op!)[0] + " " + path)
+        .flatMap(([path, operation]) =>
+          Object.keys(operation ?? {}).map((method) => method + " " + path),
+        )
         .sort(),
     ).toEqual(
       [
@@ -61,7 +63,13 @@ describe("API agreement", () => {
         "post /api/matches/{id}/chat",
         "post /api/matches/{id}/ask",
         "post /api/matches/{id}/simulate",
+        "get /api/push/key",
+        "post /api/push/subscribe",
+        "delete /api/push/subscribe",
       ].sort(),
+    );
+    expect(api.paths?.["/api/push/key"]?.get?.responses).toHaveProperty(
+      "200.headers.Cache-Control",
     );
   });
   it("validates request fixtures, roles and bucket spelling", () => {

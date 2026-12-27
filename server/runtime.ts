@@ -6,6 +6,7 @@ import { authentication } from "./auth.js";
 import { simulator } from "./simulator.js";
 import { createApp } from "./app.js";
 import { database, migrate, repository } from "./db.js";
+import { pushService } from "./push.js";
 
 const pool = database();
 pool.on("error", (err) =>
@@ -20,6 +21,7 @@ const { app, server, sockets } = createApp(
   demo,
   pool,
   model,
+  pushService(pool),
 );
 const worker = commentaryWorker(pool, model, sockets.publish);
 const recaps = recapWorker(

@@ -404,6 +404,21 @@ dd {
   font-size: 13px;
   padding: 7px 0;
 }
+.push-alerts {
+  border-top: 1px solid #edf1ef;
+  border-bottom: 1px solid #edf1ef;
+  margin: 4px 0 12px;
+  padding: 5px 0;
+}
+.push-toggle span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.push-message {
+  font-size: 12px;
+  margin: 2px 0 6px;
+}
 footer {
   border-top: 1px solid #dbe4e0;
   padding: 20px 0;

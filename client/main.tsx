@@ -19,6 +19,7 @@ import { runRate, type Delivery } from "../shared/cricket";
 import { Feed, Recent, matchNote } from "./feed";
 import { OfflineAccess } from "./OfflineAccess";
 import { Account, type Session } from "./Account";
+import { PushToggle } from "./PushToggle";
 import { Predictions, type FanProps, type Update } from "./Predictions";
 import { Conversation } from "./Conversation";
 import type { ChatMessage } from "../shared/chat";
@@ -388,6 +389,11 @@ function Dashboard({
                 <dd>{m.lastSeq ? "#" + m.lastSeq : "None yet"}</dd>
               </div>
             </dl>
+            <PushToggle
+              matchId={m.id}
+              session={fans.session}
+              signIn={fans.signIn}
+            />
             <label className="announce">
               <input
                 type="checkbox"

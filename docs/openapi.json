@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Krikbuzz Live",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "x-phase is the planned release phase. WebSocket upgrade is described as HTTP GET."
   },
   "paths": {
@@ -617,6 +617,138 @@
           }
         ]
       }
+    },
+    "/api/push/key": {
+      "get": {
+        "x-phase": 6,
+        "responses": {
+          "200": {
+            "description": "Current VAPID public key for Web Push subscriptions",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "publicKey"
+                  ],
+                  "properties": {
+                    "publicKey": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/push/subscribe": {
+      "post": {
+        "x-phase": 6,
+        "responses": {
+          "200": {
+            "description": "Subscription saved for this account and device endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid subscription or unsupported push service endpoint"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Unknown match"
+          },
+          "429": {
+            "description": "Exceeded 30 notification requests per minute"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscribe"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "x-phase": 6,
+        "responses": {
+          "200": {
+            "description": "Subscription removed for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid push endpoint"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "429": {
+            "description": "Exceeded 30 notification requests per minute"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushEndpoint"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1084,6 +1216,73 @@
             "items": {
               "$ref": "#/components/schemas/SavedPrediction"
             }
+          }
+        }
+      },
+      "PushSubscription": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "expirationTime": {
+            "type": "number",
+            "nullable": true
+          },
+          "keys": {
+            "type": "object",
+            "required": [
+              "p256dh",
+              "auth"
+            ],
+            "properties": {
+              "p256dh": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 256
+              },
+              "auth": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 256
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "PushSubscribe": {
+        "type": "object",
+        "required": [
+          "subscription"
+        ],
+        "properties": {
+          "subscription": {
+            "$ref": "#/components/schemas/PushSubscription"
+          },
+          "matchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        }
+      },
+      "PushEndpoint": {
+        "type": "object",
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           }
         }
       },

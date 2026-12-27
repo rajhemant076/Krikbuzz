@@ -11,6 +11,12 @@ import { rankings, submit, pendingOpener } from "./predictions.js";
 import { groq, moderate, type Model } from "./ai.js";
 import { reserveAttempt, saveMessage, recentChat } from "./chat.js";
 import type { repository } from "./db.js";
+import { pushService, type PushService } from "./push.js";
+import {
+  pushEndpointBody,
+  pushSubscribeBody,
+  supportedPushEndpoint,
+} from "../shared/push.js";
 
 import type { authentication } from "./auth.js";
 import type { simulator } from "./simulator.js";
@@ -21,12 +27,20 @@ export function createApp(
   demo?: ReturnType<typeof simulator>,
   db?: Pool,
   model: Model = groq(),
+  push?: PushService,
 ) {
   const app = express();
   if (process.env.RENDER === "true" || process.env.TRUST_PROXY_HOPS === "1")
     app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const server = createServer(app);
+  const notifications = push ?? (db ? pushService(db) : undefined);
+  if (notifications && demo) {
+    const offPush = demo.subscribe((ball) => {
+      if (ball.wicket) void notifications.notifyWicket("demo", ball);
+    });
+    server.once("close", offPush);
+  }
   const sockets = liveHub(
     server,
     store,
@@ -111,6 +125,67 @@ export function createApp(
     );
     const optional: express.RequestHandler = (req, res, next) =>
       req.get("authorization") ? auth.requireRole()(req, res, next) : next();
+    if (notifications) {
+      const pushLimit = rateLimit({
+        windowMs: 60000,
+        limit: 30,
+        standardHeaders: false,
+        legacyHeaders: false,
+        keyGenerator: (_req, res) =>
+          String(res.locals.user?.id ?? "anonymous"),
+        message: { error: "Too many notification requests. Please wait." },
+      });
+      app.get("/api/push/key", (_req, res) => {
+        res
+          .set("Cache-Control", "no-store")
+          .json({ publicKey: notifications.publicKey });
+      });
+      app.post(
+        "/api/push/subscribe",
+        auth.requireRole(),
+        pushLimit,
+        express.json({ limit: "4kb" }),
+        async (req, res) => {
+          const input = pushSubscribeBody.safeParse(req.body);
+          if (
+            !input.success ||
+            !supportedPushEndpoint(input.data.subscription.endpoint)
+          ) {
+            res.status(400).json({ error: "Invalid push subscription." });
+            return;
+          }
+          const matchId = input.data.matchId ?? "demo";
+          if (!(await store.matches()).some((m) => m.id === matchId)) {
+            res.status(404).json({ error: "Unknown match" });
+            return;
+          }
+          await notifications.subscribe(
+            res.locals.user.id,
+            input.data.subscription,
+            matchId,
+          );
+          res.json({ ok: true });
+        },
+      );
+      app.delete(
+        "/api/push/subscribe",
+        auth.requireRole(),
+        pushLimit,
+        express.json({ limit: "4kb" }),
+        async (req, res) => {
+          const input = pushEndpointBody.safeParse(req.body);
+          if (!input.success) {
+            res.status(400).json({ error: "Invalid push endpoint." });
+            return;
+          }
+          await notifications.unsubscribe(
+            res.locals.user.id,
+            input.data.endpoint,
+          );
+          res.json({ ok: true });
+        },
+      );
+    }
     app.get("/api/matches/:id/leaderboard", optional, async (req, res) => {
       const match = (await store.matches()).find((m) => m.id === req.params.id);
       if (!match) {
