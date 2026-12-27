@@ -8,7 +8,7 @@ on:
         options: [render, oracle, railway]
         default: railway
   push:
-    branches: [main]
+    branches: [deploy/railway-free]
     paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs', 'server/**', 'shared/**', 'migrations/**']
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
   measure:
     env:
       ORACLE_URL: ${{ vars.ORACLE_LIVE_URL }}
-      TARGET: ${{ inputs.target }}
+      TARGET: ${{ inputs.target || 'railway' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -40,7 +40,7 @@ jobs:
           fi
           echo "LIVE_BASE=$base" >> "$GITHUB_ENV"
       - name: Wait for the pushed revision to serve traffic
-        if: github.event_name == 'push' || inputs.target == 'railway'
+        if: github.ref_name == 'deploy/railway-free' && env.TARGET == 'railway'
         run: |
           node --input-type=module <<'JS'
           import { setTimeout as sleep } from 'node:timers/promises';

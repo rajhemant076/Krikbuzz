@@ -1,4 +1,5 @@
 import express from "express";
+import { archive } from "./archive.js";
 import { groq } from "./ai.js";
 import { recapWorker } from "./recap.js";
 import { commentaryWorker } from "./commentary.js";
@@ -38,13 +39,31 @@ if (process.argv[1].endsWith(".ts")) {
 } else app.use(express.static("dist/public"));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
+let maintenance: NodeJS.Timeout | undefined;
+let stopping = false;
+async function compact() {
+  let delay = 60000;
+  try {
+    if (await archive(pool)) delay = 10000;
+  } catch (error) {
+    console.error(
+      "Archive deferred",
+      error instanceof Error ? error.message : "unknown",
+    );
+  }
+  if (!stopping) maintenance = setTimeout(compact, delay);
+}
 server.listen(port, host, () => {
+  if (process.env.ARCHIVE_ENABLED === "true")
+    maintenance = setTimeout(compact, 60000);
   demo.start();
   recaps.run();
   if (process.env.GROQ_API_KEY) worker.run();
   console.log("Krikbuzz listening on http://" + host + ":" + port);
 });
 function shutdown() {
+  stopping = true;
+  clearTimeout(maintenance);
   for (const socket of sockets.clients) socket.terminate();
   server.close(() => {
     void Promise.all([demo.stop(), worker.stop(), recaps.stop()]).then(() =>

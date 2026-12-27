@@ -1,5 +1,9 @@
 #!/bin/bash
 set -eu
+if [[ -z "${RAILWAY_ENVIRONMENT_ID:-}" ]]; then
+  exec node dist/server/index.js
+fi
+export ARCHIVE_ENABLED="${ARCHIVE_ENABLED:-true}"
 # PostgreSQL retains all durable data. Redis is only a process-local relay.
 export REDIS_URL=redis://127.0.0.1:6379 HUB_WORKERS=2
 export TRUST_PROXY_HOPS=1
