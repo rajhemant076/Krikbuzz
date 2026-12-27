@@ -5,8 +5,8 @@ on:
       target:
         description: Public deployment to verify
         type: choice
-        options: [render, oracle]
-        default: render
+        options: [render, oracle, railway]
+        default: railway
   push:
     branches: [main]
     paths: ['.github/workflows/live.yml', 'scripts/live.mjs', 'scripts/check-evidence.mjs', 'scripts/timing.mjs', 'server/**', 'shared/**', 'migrations/**']
@@ -31,13 +31,16 @@ jobs:
       - name: Select the configured public deployment
         run: |
           base=https://krikbuzz-live-vtsz.onrender.com
+          if [[ "$TARGET" == railway ]]; then
+            base=https://krikbuzz-live-production-9d18a1a7.up.railway.app
+          fi
           if [[ "$TARGET" == oracle ]]; then
             [[ "$ORACLE_URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo 'Configure ORACLE_LIVE_URL as an HTTPS origin'; exit 1; }
             base="$ORACLE_URL"
           fi
           echo "LIVE_BASE=$base" >> "$GITHUB_ENV"
       - name: Wait for the pushed revision to serve traffic
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.target == 'railway'
         run: |
           node --input-type=module <<'JS'
           import { setTimeout as sleep } from 'node:timers/promises';
