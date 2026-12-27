@@ -1,5 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { Pool } from "pg";
+import { unpack } from "./archive.js";
+import type { Delivery } from "../shared/cricket.js";
 import { matchSchema } from "../shared/contract.js";
 import { runRate } from "../shared/cricket.js";
 import { nextOver } from "../shared/predictions.js";
@@ -66,12 +68,35 @@ export function repository(pool: Pool) {
     },
     async history(id: string, since: number, limit?: number) {
       const result = await pool.query(
-        `SELECT CASE WHEN line IS NOT NULL THEN event||jsonb_build_object('commentary',line,'source','ai')
+        `SELECT first_seq AS seq,payload,NULL::jsonb AS ball FROM ball_archives
+        WHERE match_id=$1 AND last_seq>$2::bigint AND ($3::int IS NULL OR first_seq <= $2::bigint+$3::int)
+        UNION ALL
+        SELECT seq,NULL::bytea,CASE WHEN line IS NOT NULL THEN event||jsonb_build_object('commentary',line,'source','ai')
         ELSE COALESCE(event,jsonb_build_object('type','ball','seq',seq,'runs',runs,'legal',legal,'wicket',wicket)) END AS ball
-        FROM balls LEFT JOIN commentary USING(match_id,seq) WHERE match_id=$1 AND seq>$2::bigint ORDER BY seq LIMIT $3`,
+        FROM balls LEFT JOIN commentary USING(match_id,seq) WHERE match_id=$1 AND seq>$2::bigint
+        AND ($3::int IS NULL OR seq <= $2::bigint+$3::int) ORDER BY seq`,
         [id, since, limit ?? null],
       );
-      return result.rows.map((row) => row.ball);
+      // One statement snapshot keeps readers consistent with concurrent moves.
+      // Legacy rows predate the full event document.
+      const events: (Partial<Omit<Delivery, "type">> & {
+        type: string;
+        seq: number;
+      })[] = [];
+      for (const row of result.rows) {
+        if (!row.payload) events.push(row.ball);
+        else
+          for (const { seq, event, annotation } of await unpack(row.payload)) {
+            if (seq <= since || (limit !== undefined && seq > since + limit))
+              continue;
+            events.push(
+              annotation?.line != null
+                ? { ...event, commentary: annotation.line, source: "ai" }
+                : event,
+            );
+          }
+      }
+      return events;
     },
   };
 }

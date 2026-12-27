@@ -1,4 +1,5 @@
 import express from "express";
+import { pipeline } from "node:stream/promises";
 import { rateLimit } from "express-rate-limit";
 import { sharedLimit } from "./limits.js";
 import { answer } from "./ask.js";
@@ -131,8 +132,7 @@ export function createApp(
         limit: 30,
         standardHeaders: false,
         legacyHeaders: false,
-        keyGenerator: (_req, res) =>
-          String(res.locals.user?.id ?? "anonymous"),
+        keyGenerator: (_req, res) => String(res.locals.user?.id ?? "anonymous"),
         message: { error: "Too many notification requests. Please wait." },
       });
       app.get("/api/push/key", (_req, res) => {
@@ -241,7 +241,8 @@ export function createApp(
       },
     );
   app.get("/api/health", (_, res) => {
-    const revision = process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
+    const revision =
+      process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.RENDER_GIT_COMMIT;
     if (revision && /^[a-f0-9]{40}$/.test(revision))
       res.set("X-Release-Revision", revision);
     res
@@ -258,11 +259,37 @@ export function createApp(
       res.status(400).json({ error: "Invalid since" });
       return;
     }
-    if (!(await store.matches()).some((m) => m.id === req.params.id)) {
+    const match = (await store.matches()).find((m) => m.id === req.params.id);
+    if (!match) {
       res.status(404).json({ error: "Unknown match" });
       return;
     }
-    res.json({ balls: await store.history(req.params.id, since.data) });
+    const end = match.lastSeq;
+    let after = since.data;
+    if (end - after <= 512) {
+      res.json({ balls: await store.history(req.params.id, after, 512) });
+      return;
+    }
+    // Bound memory and take a fixed upper sequence even as new balls arrive.
+    async function* pages() {
+      yield '{"balls":[';
+      let comma = "";
+      while (after < end && !res.destroyed) {
+        const batch = await store.history(
+          req.params.id,
+          after,
+          Math.min(512, end - after),
+        );
+        const next = batch.at(-1)?.seq;
+        if (!next || next <= after) throw Error("Incomplete delivery history");
+        yield comma + JSON.stringify(batch).slice(1, -1);
+        comma = ",";
+        after = next;
+      }
+      yield "]}";
+    }
+    res.type("json");
+    await pipeline(pages(), res);
   });
   app.use("/api", (_, res) => {
     res.status(404).json({ error: "Unknown endpoint" });
