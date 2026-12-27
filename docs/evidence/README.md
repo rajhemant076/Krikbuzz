@@ -1,5 +1,15 @@
 # Public benchmark evidence
 
+## Submission release f4a071f
+
+[Release CI](https://github.com/rajhemant076/Krikbuzz/actions/runs/52067703096) · [Local trace](phase18c-local.json) · [Concurrent GitHub trace](phase18c-hosted.json) · [Standalone GitHub run](https://github.com/rajhemant076/Krikbuzz/actions/runs/52068361575)
+
+Two independent tests each opened 50 WebSockets on the same public release, with 99 steady balls in common. The local run recorded 5,700 live receipts, a p95 of 289 ms, a maximum of 526 ms and zero sequence errors. All 10 reconnecting clients recovered five deliveries each. The slowest replay took 536 ms. All 100 steady deliveries had AI-labelled lines after processing, three shared AI recaps had three distinct highlights each, and the largest simulator interval was 2,154 ms.
+
+The [overlapping GitHub run](https://github.com/rajhemant076/Krikbuzz/actions/runs/52067703083) failed the strict deadline. Its 10 late receipts affected six sockets on deliveries 23,359, 23,360, 23,362 and 23,363. The maximum was 5,020 ms. All ten frames reached the server send queue within 61 ms of generation, with zero previously buffered bytes. The PC passed all four balls. These measurements cannot identify the downstream cause. Both clients recovered all missed balls in order. The browser's HTTP catch-up path is excluded from the raw WebSocket benchmark.
+
+Run `node docs/evidence/compare-paths.mjs 18c` to compare the paths. The strict checker is expected to reject the concurrent hosted trace. The separate GitHub run used the same deployed code, 50 clients, 100 steady balls and 10 reconnects without simultaneous local load.
+
 ## Submission checks
 
 The [quota isolation build](https://github.com/rajhemant076/Krikbuzz/actions/runs/52067079428) passed [local acceptance](phase18b-local.json) with 5,700 live receipts, 294 ms p95, 561 ms maximum, 50 ordered replays and four shared AI recaps. All 100 steady balls from 23,123 through 23,222 had a stored AI line. The largest generation interval was 2,187 ms. A separate inspection identified an unsupported pitch description on ball 23,120. The next revision rejects that claim and related shot details.

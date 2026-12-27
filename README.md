@@ -16,7 +16,7 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-The [paired acceptance tests](docs/evidence/README.md) on revision `21474f9` delivered all 5,700 live receipts per path within one second and recovered 50 missed deliveries in order. The maximum was 492 ms locally and 445 ms on GitHub Actions. Earlier unsuccessful runs are retained alongside the passing traces.
+See the [submission evidence](docs/evidence/README.md) for raw traces, the [standalone 50-client benchmark](https://github.com/rajhemant076/Krikbuzz/actions/runs/52068361575) and the paired 100-connection exercise. The latter passed on the PC and recorded ten late receipts on GitHub. Both paths replayed every missed ball in order.
 
 ## Judge walkthrough
 
