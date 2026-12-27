@@ -16,11 +16,7 @@ export function groq(key = process.env.GROQ_API_KEY): Model {
   const active = { moderate: 0, ask: 0, commentary: 0, summary: 0 };
   const capacity = { moderate: 6, ask: 4, commentary: 2, summary: 1 };
   const cooldown = new Map<string, number>();
-  return async (task, instructions, data) => {
-    const model =
-      task === "summary"
-        ? process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b"
-        : process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+  async function request(model: string, task: Task, instructions: string, data: unknown) {
     const until = cooldown.get(model) ?? 0;
     if (Date.now() < until) throw new RateLimited(until);
     if (!key || active[task] >= capacity[task]) throw Error("AI unavailable");
@@ -62,7 +58,8 @@ export function groq(key = process.env.GROQ_API_KEY): Model {
           const retry = Math.max(
             cooldown.get(model) ?? 0,
             Date.now() +
-              (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000,
+              Math.max(task === "commentary" ? 60 : 0,
+                Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000,
           );
           cooldown.set(model, retry);
           throw new RateLimited(retry);
@@ -73,6 +70,24 @@ export function groq(key = process.env.GROQ_API_KEY): Model {
       return JSON.parse(body.choices[0].message.content);
     } finally {
       active[task]--;
+    }
+  }
+  return async (task, instructions, data) => {
+    const model =
+      task === "summary"
+        ? process.env.GROQ_SUMMARY_MODEL || "openai/gpt-oss-120b"
+        : task === "commentary"
+          ? process.env.GROQ_COMMENTARY_MODEL || "qwen/qwen3.8-27b"
+          : process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+    try {
+      return await request(model, task, instructions, data);
+    } catch (error) {
+      const backup = "openai/gpt-oss-safeguard-20b";
+      if (task !== "moderate" || !(error instanceof RateLimited) || model === backup)
+        throw error;
+      // Both models keep independent Retry-After deadlines. Moderation
+      // still fails closed if neither returns a validated verdict.
+      return request(backup, task, instructions, data);
     }
   };
 }

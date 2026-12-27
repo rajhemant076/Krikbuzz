@@ -25,7 +25,7 @@ The [paired acceptance tests](docs/evidence/README.md) on revision `21474f9` del
 3. Try **Who is the top scorer?**, **How many runs in this match?** and **What will the final score be?** The match total includes both innings and extras. The current score shows the batting innings. Future scores are refused.
 4. Open an innings recap for three highlights. Try fan chat and the offline scorecard below. Voice recognition and wicket notifications depend on browser support and permissions.
 
-Fresh AI commentary and recaps use validated placeholders. During provider outages the server can reuse a previously validated model template or editorial ordering with current facts. If neither is available it displays the scorebook fallback while retrying.
+Fresh AI commentary and recaps use validated placeholders. During provider outages the server can reuse a previously validated model template or editorial ordering with current facts. If neither is available it displays the scorebook fallback while retrying. Commentary uses a separate Groq model (`GROQ_COMMENTARY_MODEL`, default `qwen/qwen3.8-27b`) so a commentary model cooldown does not pause interactive chat moderation or questions. Provider-wide limits can still apply.
 
 ## Realtime recovery and diagnostics
 

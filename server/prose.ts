@@ -220,9 +220,8 @@ export function validateProse(
   if (badPlaceholder || /[{}]/.test(masked))
     return { ok: false, reason: "Unknown placeholder" };
 
-  for (const required of check.requiredAny ?? [])
-    if (!used.has(required))
-      return { ok: false, reason: `Missing {${required}} placeholder` };
+  if (check.requiredAny?.length && !check.requiredAny.some((name) => used.has(name)))
+    return { ok: false, reason: "Missing a required identity placeholder" };
   for (const required of check.requiredAll ?? [])
     if (!used.has(required))
       return { ok: false, reason: `Missing {${required}} placeholder` };
@@ -251,7 +250,7 @@ export function validateProse(
   if (check.counts) {
     const counts = check.counts;
     const noClaim =
-      /\bno\s+(fours?|sixes?|wickets?|extras?|boundaries?|dot\s+balls?|dots?)\b/i.exec(
+      /\bno\s+(fours?|six(?:es)?|wickets?|extras?|boundar(?:y|ies)|dot\s+balls?|dots?)\b/i.exec(
         masked,
       );
     if (noClaim) {
@@ -262,7 +261,7 @@ export function validateProse(
     for (const phrase of phrases) {
       const rest = masked.slice(phrase.end);
       const noun =
-        /^\s+(fours?|sixes?|wickets?|extras?|dot\s+balls?|dots?|boundar(?:y|ies))\b/i.exec(
+        /^\s+(fours?|six(?:es)?|wickets?|extras?|dot\s+balls?|dots?|boundar(?:y|ies))\b/i.exec(
           rest,
         );
       if (!noun) continue;

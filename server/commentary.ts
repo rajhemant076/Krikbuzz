@@ -60,11 +60,11 @@ function ballFacts(b: Delivery, context: CommentaryContext) {
   if (ballsLeft !== null) numbers.add(ballsLeft);
   const facts = {
     kind: "delivery",
-    batter: b.batter,
-    bowler: b.bowler,
-    nonStriker: b.nonStriker,
-    ...(team ? { team } : {}),
-    ...(opponent ? { opponent } : {}),
+    batter: "{batter}",
+    bowler: "{bowler}",
+    nonStriker: "{nonStriker}",
+    ...(team ? { team: "{team}" } : {}),
+    ...(opponent ? { opponent: "{opponent}" } : {}),
     batRuns: b.batRuns,
     runs: b.runs,
     extras: b.extras,
@@ -89,6 +89,9 @@ function claimProblem(raw: string, b: Delivery, context: CommentaryContext) {
   const text = raw.toLowerCase();
   const s = b.scoreAfter;
   const previous = context.previous ?? [];
+  if (/\bchas(?:e|ing)\b/.test(text) && s.target === null) return "chase claim";
+  if (/\b(over the ropes|clears the ropes)\b/.test(text) && b.batRuns !== 6)
+    return "six claim";
   const overBalls = [...previous, b];
   const completedOver = b.legal && s.legalBalls % 6 === 0;
   const overRuns = overBalls.reduce((total, ball) => total + ball.runs, 0);
@@ -119,7 +122,7 @@ function claimProblem(raw: string, b: Delivery, context: CommentaryContext) {
     return "hat-trick claim";
   if (/\bwickets?\b/.test(text) && !flags.wicket) return "wicket claim";
   if (/\bfours?\b/.test(text) && b.batRuns !== 4) return "four claim";
-  if (/\bsixes?\b/.test(text) && b.batRuns !== 6) return "six claim";
+  if (/\bsix(?:es)?\b/.test(text) && b.batRuns !== 6) return "six claim";
   if (/\bno runs?\b/.test(text) && b.runs !== 0) return "no-run claim";
   if (
     /\b(?:is out|given out|dismissed|departs|takes? (?:a|the) wicket|gets? (?:a|the) wicket|what a wicket|big wicket|huge wicket|vital wicket|breakthrough)\b/.test(

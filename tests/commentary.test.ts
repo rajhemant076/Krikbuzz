@@ -136,6 +136,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
 
 it("fills the model's per-ball placeholders in validated prose", async () => {
   const b = generate(initial(), 5, 1, () => 0.9);
+  const one = narrator(async () => ({ line: "{batter} finds the boundary." }));
+  expect(await one(b)).toBe(b.batter + " finds the boundary.");
+  await expect(narrator(async () => ({ line: "A glorious boundary." }))(b)).rejects.toThrow();
+  // Six is present in the scoreboard, but this delivery was a four.
+  const four = generate({ ...initial(), runs: 2 }, 5, 2, () => 0.9);
+  await expect(narrator(async () => ({ line: "{batter} smashes a six." }))(four)).rejects.toThrow();
   const tell = narrator(async () => ({ line: SAFE_LINE }));
   expect(await tell(b)).toBe(
     b.bowler +
