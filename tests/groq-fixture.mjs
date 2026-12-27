@@ -37,7 +37,7 @@ globalThis.fetch = async (url, init) => {
               ? "{batter} launches a maximum off {bowler}."
               : data.legal && data.runs === 0
                 ? "{bowler} keeps {batter} quiet with a dot ball."
-                : "{batter} finds a gap off {bowler}, with {nonStriker} at the other end.";
+                : "{bowler} to {batter}, with {nonStriker} at the other end.";
     result = { line };
   } else if (data.question) {
     result = { intent: "score" };

@@ -90,8 +90,14 @@ function claimProblem(raw: string, b: Delivery, context: CommentaryContext) {
   const s = b.scoreAfter;
   const previous = context.previous ?? [];
   if (/\bchas(?:e|ing)\b/.test(text) && s.target === null) return "chase claim";
-  if (/\b(over the ropes|clears the ropes)\b/.test(text) && b.batRuns !== 6)
-    return "six claim";
+  // The simulator records outcomes, not pitch length, shot selection,
+  // trajectory, timing or field positions. Even a real four gives no
+  // evidence that the batter drove a short ball through a particular gap.
+  if (/\b(?:short|full|length|bouncer|yorker|toss|seam|spin|swing|pace|slow|fast|slower|quicker|pitched|off[- ]side|leg[- ]side|covers?|midwicket|third man|fine leg|long[- ](?:on|off)|square leg|gap|ropes?|stands|fielder|edge[ds]?|driv(?:e[sn]?|ing)|drove|pull(?:s|ed)?|sweep[s]?|swept|cut[s]?|hook[s]?|loft(?:s|ed)?|sail(?:s|ing|ed)?|rocket(?:s|ing|ed)?|sends? .* packing)\b/.test(text))
+    return "unrecorded delivery or shot detail";
+  if (/\b(?:single|one run)\b/.test(text) && b.runs !== 1) return "single claim";
+  if (/\b(?:double|two runs)\b/.test(text) && b.runs !== 2) return "double claim";
+  if (/\b(?:triple|three runs)\b/.test(text) && b.runs !== 3) return "triple claim";
   const overBalls = [...previous, b];
   const completedOver = b.legal && s.legalBalls % 6 === 0;
   const overRuns = overBalls.reduce((total, ball) => total + ball.runs, 0);
@@ -288,7 +294,10 @@ export function narrator(model: Model, db?: Pool) {
     const { facts } = ballFacts(b, context);
     let failure: unknown = Error("Ungrounded commentary");
     try {
-      const result = await model("commentary", commentaryInstructions, facts);
+      const result = await model("commentary", commentaryInstructions +
+        " Describe only the scoring outcome. The simulator cannot observe pitch length, shot type, speed, trajectory, fielding or positions. Omit these entirely. Prefer a short line such as '{batter} scores one off {bowler}.' for a single.",
+        facts,
+      );
       const lines = candidates(result);
       for (const raw of lines) {
         const checked = checkCommentary(raw, b, context);
