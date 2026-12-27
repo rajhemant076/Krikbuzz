@@ -2,7 +2,7 @@
 
 [Open the live demo](https://krikbuzz-live-vtsz.onrender.com) · [Public load test](https://github.com/rajhemant076/Krikbuzz/actions/workflows/live.yml)
 
-The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state and every delivery. The client saves the public score, up to 12 recent deliveries and their contiguous sequence together in local storage.
+The React match centre, Express API and WebSocket share one port. The India vs Australia demo starts automatically. PostgreSQL stores users, predictions, approved chat, commentary, the current score, simulator state, push subscriptions and every delivery. Signed-in fans can chat, predict, ask questions by typing or voice, and opt into wicket push alerts in supported browsers. The client saves the public score, up to 12 recent deliveries and their contiguous sequence together in local storage.
 
 ## Offline scorecard
 
@@ -16,7 +16,16 @@ The public site still uses [Render Free](https://render.com/docs/free), which ca
 
 [50-client results and raw timing evidence](docs/evidence/README.md) · [Walkthrough and architecture](docs/phase6.md)
 
-Phase 16 passed the hosted 50-client test with a maximum of 422 ms. The PC run missed the deadline on one ball, affecting 44 of 5,700 live receipts. Both recovered all 50 missed deliveries in order. See the [isolated Groq and Ask results](docs/evidence/phase16-ai.md) and the paired raw measurements above.
+The [paired acceptance tests](docs/evidence/README.md) on revision `21474f9` delivered all 5,700 live receipts per path within one second and recovered 50 missed deliveries in order. The maximum was 492 ms locally and 445 ms on GitHub Actions. Earlier unsuccessful runs are retained alongside the passing traces.
+
+## Judge walkthrough
+
+1. Open the demo and wait for **Connected**. Compare the sequence on two devices. Take one offline for several deliveries, reconnect and check the ordered history.
+2. Create a fan account. Pick the next over, watch it lock on the opening delivery and check the leaderboard after six legal balls. Exact picks earn 10 points and adjacent picks earn 3.
+3. Try **Who is the top scorer?**, **How many runs in this match?** and **What will the final score be?** The match total includes both innings and extras. The current score shows the batting innings. Future scores are refused.
+4. Open an innings recap for three highlights. Try fan chat and the offline scorecard below. Voice recognition and wicket notifications depend on browser support and permissions.
+
+Fresh AI commentary and recaps use validated placeholders. During provider outages the server can reuse a previously validated model template or editorial ordering with current facts. If neither is available it displays the scorebook fallback while retrying.
 
 ## Realtime recovery and diagnostics
 
@@ -36,7 +45,7 @@ The commentary worker reads only earlier deliveries of the same game, innings an
 
 The authenticated leaderboard response includes an optional X-Pending-Opener JSON header. Only the owner can recover a pending pick for the following game. The array still ranks the current game. The public WebSocket frame excludes private picks. After a reload, sign in again to restore the receipt.
 
-The commentary worker adds over endings, chase requirements, milestones and results from the delivery snapshot and over limit after rendering a validated phrase. Recap text varies with dismissals, chases and batting contributions. Both features reuse model selections and compute fresh statistics from stored deliveries.
+Each delivery gets its own model-written commentary line with that ball's facts. The server validates the draft, appends over endings, streaks, chase requirements, milestones and results from stored deliveries, and keeps a deterministic line while retrying outages. Innings recaps use a separate per-innings model call that returns a prose summary and three grounded highlights, with fresh statistics computed from stored deliveries and a deterministic Scorebook fallback.
 
 ## Two WebSocket hubs and innings recaps
 
@@ -46,7 +55,7 @@ To reproduce, configure the database and auth secret below. Set `REDIS_URL` to a
 
 Each worker attempts the next delivery under the same PostgreSQL match lock and due-time check. Only the winner commits. It starts publishing to Redis before iterating local sockets. The other worker ignores its own messages and uses the same ordered delivery cursor for peer notifications and replay. A 250 ms database check catches unpublished balls. Redis also carries approved chat, public leaderboard refresh signals, commentary and recaps. Those events can be missed during a broker outage. Reconnecting reloads recent chat and recaps. PostgreSQL coordinates chat attempts and shared one-minute counters for authentication (30 per IP) and Ask (15 per account). A worker restart or Redis outage does not reset them.
 
-After an innings ends, open **3 highlights** above the match views. The last two completed innings are available, including across demo loops. A transaction queues one recap per match, game and innings. Workers claim jobs with PostgreSQL row locks, a 20-second lease and an attempt number to fence stale writes. Groq chooses one headline order and three distinct highlight categories. PostgreSQL saves only the validated indices for each combination of result, wicket presence and boundary frequency (up to 24 profiles per model). An **AI recap** may reuse this editorial plan. The server computes all names, runs and highlights from the current innings. An invalid or unavailable plan produces a **Scorebook** fallback. Both workers share a request reservation and honor Retry-After for summaries. Pending jobs back off and retry with the model configured, even after a restart. Each `innings_summary` frame has `gameNo`, `innings`, `through`, `source`, `summary` and exactly three `highlights`. It never advances the ball cursor.
+After an innings ends, open **3 highlights** above the match views. The last two completed innings are available, including across demo loops. A transaction queues one recap per match, game and innings. Workers claim jobs with PostgreSQL row locks, a 20-second lease and an attempt number to fence stale writes. For each job Groq returns a prose `summary` and exactly three `highlights` built only from allowed placeholders. The summary must include `{team}`, `{result}` and `{score}`; each highlight must be one sentence drawn from a different stat category (batting, over, boundaries, extras, dots or wicket). The server computes all names, runs and statistics from stored deliveries, checks placeholders, digits, capitalisation, number words and cricket claims, and fills the prose locally. An invalid or unavailable draft produces a deterministic **Scorebook** fallback. Both workers share a request reservation and honor Retry-After for summaries. Pending jobs back off and retry with the model configured, even after a restart; a stored fallback is upgraded when an AI recap later succeeds. Each `innings_summary` frame has `gameNo`, `innings`, `through`, `source`, `summary` and exactly three `highlights`. It never advances the ball cursor.
 
 For local integration tests export `TEST_DATABASE_URL` and `TEST_REDIS_URL` before running the verification commands below. The browser test starts independent servers on ports 3199 and 3200. For a public run use the following commands. The dual check requires two different X-Hub-Id values, X-Fanout set to redis and a matching live AI recap on every client.
 
@@ -99,7 +108,13 @@ To provision an admin, supply ADMIN_EMAIL and ADMIN_PASSWORD through private env
 
 Each game has two innings of up to 30 legal balls. The simulator models singles, doubles, triples, boundaries, dots, bowled wickets, one-run wides and no-balls. The next legal delivery after a no-ball is a free hit. The engine also accepts bat runs on no-balls. Run-outs, byes, reviews and additional extras are outside this simulator. The player names are fictional.
 
-A row lock protects the next due time and sequence. The writer inserts a ball and updates the snapshot in one transaction, then publishes to local sockets. Each delivery carries the post-ball state. Both innings close at ten wickets or the over limit. The chase also closes when the target is reached. The closing score stays visible until the next delivery. Game numbers increment while the match ID and sequence stream persist across loops and restarts. Use one app instance until distributed fan-out is implemented.
+A row lock protects the next due time and sequence. The writer inserts a ball and updates the snapshot in one transaction, then publishes to local sockets. Each delivery carries the post-ball state. Both innings close at ten wickets or the over limit. The chase also closes when the target is reached. The closing score stays visible until the next delivery. Game numbers increment while the match ID and sequence stream persist across loops and restarts. Local development defaults to one process; set `REDIS_URL` and `HUB_WORKERS=2` to run two workers behind one URL with shared PostgreSQL rate limits.
+
+## Wicket notifications
+
+Sign in and use **Wicket alerts** under Match info to subscribe this browser to demo wicket notifications. The browser asks for notification permission, fetches the VAPID public key from `GET /api/push/key`, creates a PushSubscription through the service worker, and registers it with `POST /api/push/subscribe` using the bearer token. Turning alerts off calls `DELETE /api/push/subscribe` with the endpoint and unsubscribes the browser. The toggle reports unsupported browsers, blocked permissions, key mismatch and server errors with accessible status text.
+
+VAPID keys come from `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and optional `VAPID_SUBJECT`, or are derived deterministically from `JWT_SECRET` when the key pair is blank. Set both keys or neither. Rotating `JWT_SECRET` while deriving keys invalidates existing browser subscriptions. The server accepts only HTTPS push endpoints from known browser push services (FCM, Mozilla, Apple and Windows WNS) on default ports, upserts one row per endpoint, and caps an account at ten devices, dropping the oldest. Subscribe and unsubscribe share a 30 requests per minute per-user limit. After a committed wicket in the running demo, the server sends a best-effort Web Push notification (`Wicket! <batter> b <bowler>` plus score and available commentary context) without blocking delivery; gone endpoints (404/410) are pruned and transient failures increment a counter. The service worker displays notifications and focuses an existing same-origin window or opens the app. Push delivery is best-effort and depends on browser push services and stored subscriptions.
 
 ## Verify
 
@@ -115,9 +130,11 @@ npx playwright install chromium
 node scripts/accounts.mjs
 node scripts/browser.mjs
 node scripts/accessibility.mjs
+node scripts/offline.mjs
+node scripts/features.mjs
 ~~~
 
-Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results.
+Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database test. It creates and drops a uniquely named test schema. CI enables this test automatically. On Windows with Edge installed use `$env:BROWSER_CHANNEL='msedge'` before the browser script to use Edge instead of installing Chromium. Browser screenshots go into test-results. `scripts/features.mjs` starts a production server against a temporary schema and uses a fake SpeechRecognition and PushManager to check the wicket-alert toggle and voice Ask states without sending real notifications or audio.
 
 | Endpoint | Behavior |
 |---|---|
@@ -132,6 +149,9 @@ Set TEST_DATABASE_URL to a **test** PostgreSQL database to enable the database t
 | GET /api/matches/demo/leaderboard | Public game ranks. A bearer token adds only your own pick history to your row. |
 | POST /api/matches/demo/chat | Bearer token and `{"text":"What a finish!"}`. Approved messages persist. |
 | POST /api/matches/demo/ask | Bearer token and `{"question":"Who is the top scorer?"}`. Returns `{"answer":"..."}`. |
+| GET /api/push/key | Public VAPID application server key for Web Push. `Cache-Control: no-store`. |
+| POST /api/push/subscribe | Bearer token and `{"subscription":{...},"matchId":"demo"}`. Registers one endpoint per account, up to ten devices. |
+| DELETE /api/push/subscribe | Bearer token and `{"endpoint":"https://..."}`. Removes only the caller's own subscription. |
 
 For a different deployment use `npm run smoke -- https://your-host.example`. The smoke test checks health, demo, history and the WebSocket handshake. It does not certify one-second delivery or load capacity.
 
@@ -142,8 +162,8 @@ OpenAPI uses {id} for the same path parameter as Express :id. Test fixtures are 
 Set GROQ_API_KEY privately in the server environment. The optional GROQ_MODEL defaults to openai/gpt-oss-20b. GROQ_SUMMARY_MODEL defaults to openai/gpt-oss-120b to isolate summary traffic. Organization limits still apply. Keep credentials out of the browser, Git and test fixtures. The API sends message text, questions, anonymized delivery clauses or summary candidates with simulated player names and scores to Groq. Approved chat is public. Never include secrets in a chat or question.
 
 - Fan chat accepts 1–400 characters. A per-user rolling window allows five valid attempts across tabs in ten seconds. Excess requests return 429. Explicit abuse or a blocking model verdict returns 422. Missing, invalid or timed-out moderation returns 503 and nothing is published. Approved messages are sent only to the room for that match. Reconnects receive up to 40 recent messages. Clients merge by message ID.
-- Ask accepts up to 280 characters and 15 questions per account per minute. The server recognizes a bounded set of questions and uses the model for intent classification. Names, numbers and ties come from saved deliveries through X-Answer-Seq. The model never writes SQL or provides the final statistics. Top scorers and boundary counts default to this game. Scores, wickets, run rate, over totals and the last ball default to this innings. Unsupported questions receive a refusal. Common questions can still be answered without a provider.
-- Each delivery starts with a factual line. A job inserted in the ball transaction runs asynchronously after commit. Validated AI templates persist across restarts and workers. The server fills placeholders from delivery data and shows the AI badge only for model-backed lines. Unfinished commentary jobs retry with per-job backoff capped at five minutes. Migration 008 also queues historical deliveries with event data. A provider outage can delay AI coverage. Only recent replacements are broadcast.
+- Ask accepts up to 280 characters and 15 questions per account per minute. In browsers that expose `SpeechRecognition` or `webkitSpeechRecognition`, the voice button listens for a question, shows interim and final transcripts in the input, auto-submits the final transcript through the same Ask API, and supports manual stop and clear microphone or network errors. The browser's speech service handles audio; Krikbuzz receives only the transcript as a normal question. The server recognizes a bounded set of questions and uses the model for intent classification. Names, numbers and ties come from saved deliveries through X-Answer-Seq. The model never writes SQL or provides the final statistics. Top scorers and boundary counts default to this game. Scores, wickets, run rate, over totals and the last ball default to this innings. Unsupported questions receive a refusal. Common questions can still be answered without a provider.
+- Each delivery starts with a factual line. A job inserted in the ball transaction runs asynchronously after commit and asks the model for one fresh line about that delivery using only allowed placeholders. The server validates placeholders, rejects raw digits, unsupported number words, invented capitals or names, and false cricket claims, then fills names and values locally and appends verified over, streak, chase and result notes. Invalid drafts fall back to a deterministic line, retry with per-job backoff capped at five minutes, and may recover a previously verified legacy template when available. Validated historical templates remain read-only recovery data; new lines are not saved as reusable templates. The AI badge appears only for model-backed lines. Migration 008 also queues historical deliveries with event data. A provider outage can delay AI coverage. Only recent replacements are broadcast.
 - Ask uses a bounded cricket vocabulary to reject unknown names and unsupported innings before model classification. Previous games are out of scope. Required run rate uses remaining runs and legal deliveries in an active chase. It is distinct from the current scoring rate. Boundaries count fours and sixes. Unrecognized phrasing may receive a refusal. No answer uses a number supplied by the language model.
 - WebSocket frames of type chat, chat_history, commentary and leaderboard never advance the ball cursor. The commentary frame uses ballSeq to identify the line to replace.
 

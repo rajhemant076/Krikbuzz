@@ -1,5 +1,11 @@
 # Public benchmark evidence
 
+## Phase 17 · final replay changes
+
+[PC trace](phase17c-local.json) · [Hosted trace](phase17c-hosted.json) · [Public acceptance](https://github.com/rajhemant076/Krikbuzz/actions/runs/51982275339)
+
+Revision `21474f9` passed both paths. Each recorded 5,700 live receipts, 50 ordered replays and no late or uncertain receipts. Live maximums were 492 ms on the PC and 445 ms on GitHub Actions. All 82 overlapping steady balls passed on both paths. Run `node docs/evidence/compare-paths.mjs 17c` to compare the samples.
+
 ## Phase 17 · discarded ping experiment
 
 [Experimental revision](https://github.com/rajhemant076/Krikbuzz/commit/35d5ab8c4f600708c0feb69a1de2d3eda6fdc035) · [Hosted result](https://github.com/rajhemant076/Krikbuzz/actions/runs/51981330119) · [PC trace](phase17b-local.json) · [Hosted trace](phase17b-hosted.json)

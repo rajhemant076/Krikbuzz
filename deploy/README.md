@@ -29,7 +29,7 @@ docker compose --env-file .env.vm up -d --build --wait
 docker compose --env-file .env.vm ps
 ~~~
 
-Supply the Groq key before launch for commentary, moderation and recaps. Caddy terminates TLS and proxies WebSocket upgrades. Open the HTTPS domain and check the health endpoint, scorecard and live feed. From a development checkout with dependencies installed, run the smoke and offline scripts against the new URL.
+Supply the Groq key before launch for commentary, moderation and recaps. Wicket push notifications derive VAPID keys from JWT_SECRET unless `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set. Caddy terminates TLS and proxies WebSocket upgrades. Open the HTTPS domain and check the health endpoint, scorecard and live feed. From a development checkout with dependencies installed, run the smoke and offline scripts against the new URL.
 
 ## Verify idle cadence
 
